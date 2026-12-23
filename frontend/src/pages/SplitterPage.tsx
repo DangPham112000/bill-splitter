@@ -12,6 +12,7 @@ import {
 } from '../graphql/splitters';
 import { InvitePanel } from '../components/InvitePanel';
 import { SignInPrompt } from '../components/SignInPrompt';
+import { LinkedText } from '../components/LinkedText';
 import { MemberList } from '../components/MemberList';
 import { ExpenseList } from '../components/ExpenseList';
 import { MySpending } from '../components/MySpending';
@@ -240,8 +241,8 @@ function SplitterHeader({ splitter }: { splitter: Splitter }) {
       </div>
 
       {splitter.description && (
-        <p className="mt-4 whitespace-pre-line text-sm text-foreground/80">
-          {splitter.description}
+        <p className="mt-4 whitespace-pre-line break-words text-sm text-foreground/80">
+          <LinkedText text={splitter.description} />
         </p>
       )}
 

@@ -8,9 +8,11 @@ import {
   type PersonalExpense,
 } from '../graphql/personalExpenses';
 import type { Splitter } from '../graphql/splitters';
+import { textWithoutLinks } from '../lib/links';
 import { btn, cardClass } from '../lib/styles';
 import { useAuthState } from '../lib/useAuthState';
 import { EstimateNote, ExpenseAmount } from './ExpenseAmount';
+import { NoteLinks } from './LinkedText';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from './ui';
 
 const NO_CATEGORY = { label: 'No category', emoji: '🧾' };
@@ -204,6 +206,7 @@ function Row({
   currency: string;
   path: string;
 }) {
+  const note = textWithoutLinks(expense.note);
   return (
     <li>
       <Link
@@ -219,8 +222,8 @@ function Row({
         </span>
         <span className="block min-w-0 flex-1">
           <span className="block truncate font-medium">{expense.description}</span>
-          {expense.note && (
-            <span className="line-clamp-2 text-xs text-muted-foreground">{expense.note}</span>
+          {note && (
+            <span className="line-clamp-2 break-words text-xs text-muted-foreground">{note}</span>
           )}
         </span>
         <span className="block shrink-0 text-right">
@@ -228,6 +231,7 @@ function Row({
         </span>
         <Icon name="edit" className="h-4 w-4 shrink-0 text-muted-foreground/70" />
       </Link>
+      <NoteLinks note={expense.note} />
     </li>
   );
 }
