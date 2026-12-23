@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery } from '@apollo/client/react';
 import {
+  DELETE_SPLITTER,
   EVENT_MANAGER_EVENTS,
   GET_SPLITTER,
   LINK_SPLITTER_TO_EVENT,
+  MY_SPLITTERS,
   UPDATE_SPLITTER,
   type EventManagerEvent,
   type Splitter,
@@ -33,6 +35,10 @@ export function EditSplitterPage() {
   const [pickedEventId, setPickedEventId] = useState<string | null>(null);
   const [updateSplitter, { loading: saving }] = useMutation(UPDATE_SPLITTER);
   const [linkToEvent, { loading: linking }] = useMutation(LINK_SPLITTER_TO_EVENT);
+  const [deleteSplitter, { loading: deleting }] = useMutation(DELETE_SPLITTER, {
+    refetchQueries: [MY_SPLITTERS],
+  });
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   if (!isLoaded || loading) return <Loading />;
   if (!isSignedIn) return <SignInPrompt message="Sign in to edit this splitter." />;
@@ -84,6 +90,23 @@ export function EditSplitterPage() {
     }
   };
 
+  const remove = async () => {
+    const others = splitter.members.length - 1;
+    const ok = window.confirm(
+      `Delete “${splitter.name}”?${
+        others ? ` ${others} other ${others === 1 ? 'member' : 'members'} will lose it too.` : ''
+      } Its join link stops working. This cannot be undone.`,
+    );
+    if (!ok) return;
+    setDeleteError(null);
+    try {
+      await deleteSplitter({ variables: { id: splitter.id } });
+      navigate('/', { replace: true });
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    }
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       <div className="flex items-center gap-1">
@@ -110,6 +133,22 @@ export function EditSplitterPage() {
         error={error}
         onSubmit={submit}
       />
+      <div className="flex flex-col items-start gap-2 px-1">
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={deleting}
+          className={`${btn.secondary} text-destructive`}
+        >
+          {deleting ? 'Deleting…' : 'Delete splitter'}
+        </button>
+        <p className="text-xs text-muted-foreground">Only possible while it has no expenses.</p>
+        {deleteError && (
+          <p role="alert" className="text-sm text-destructive">
+            {deleteError}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

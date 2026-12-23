@@ -243,6 +243,12 @@ export const LINK_SPLITTER_TO_EVENT = gql`
   ${SPLITTER_FIELDS}
 `;
 
+export const DELETE_SPLITTER = gql`
+  mutation DeleteSplitter($id: ID!) {
+    deleteSplitter(id: $id)
+  }
+`;
+
 export const EVENT_MANAGER_EVENTS = gql`
   query EventManagerEvents {
     eventManagerEvents {

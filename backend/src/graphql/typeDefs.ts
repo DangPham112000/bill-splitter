@@ -527,6 +527,11 @@ export const typeDefs = `#graphql
     linkSplitterToEvent(id: ID!, eventManagerEventId: ID): Splitter!
     "Edit a splitter's details. Admin only."
     updateSplitter(id: ID!, input: UpdateSplitterInput!): Splitter!
+    """
+    Delete a splitter for good, with its members and join link. Refused while it has any expense.
+    Admin only.
+    """
+    deleteSplitter(id: ID!): Boolean!
     "Make a new join link. The old one stops working at once. Admin only."
     regenerateInviteToken(id: ID!): Splitter!
     "Turn joining through the link on or off, keeping the link. Admin only."
