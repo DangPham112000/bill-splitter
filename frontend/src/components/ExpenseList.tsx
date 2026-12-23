@@ -9,9 +9,11 @@ import {
   type Transaction,
 } from '../graphql/transactions';
 import type { Splitter } from '../graphql/splitters';
+import { textWithoutLinks } from '../lib/links';
 import { btn, cardClass } from '../lib/styles';
 import { EditBlockedDialog } from './EditBlockedDialog';
 import { EstimateNote, ExpenseAmount } from './ExpenseAmount';
+import { NoteLinks } from './LinkedText';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from './ui';
 
 type Data = {
@@ -152,6 +154,8 @@ function ExpenseRow({
       ? `for ${participants[0].member.id === me?.id ? 'you' : participants[0].member.displayName}`
       : `split ${participants.length} ways`;
 
+  const note = textWithoutLinks(expense.note);
+
   const content = (
     <>
       <span
@@ -165,8 +169,10 @@ function ExpenseRow({
         <span className="block truncate text-sm text-muted-foreground">
           Paid by {payer} · {split}
         </span>
-        {expense.note && (
-          <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{expense.note}</span>
+        {note && (
+          <span className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">
+            {note}
+          </span>
         )}
       </span>
       <span className="block shrink-0 text-right">
@@ -200,6 +206,7 @@ function ExpenseRow({
           {content}
         </button>
       )}
+      <NoteLinks note={expense.note} />
     </li>
   );
 }
