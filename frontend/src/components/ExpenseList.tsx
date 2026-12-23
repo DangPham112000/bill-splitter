@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery } from '@apollo/client/react';
 import { EXPENSE_CATEGORIES, formatAmount, formatDay } from '@bill-splitter/shared';
@@ -7,7 +8,9 @@ import {
   type MemberRef,
   type Transaction,
 } from '../graphql/transactions';
+import type { Splitter } from '../graphql/splitters';
 import { btn, cardClass } from '../lib/styles';
+import { EditBlockedDialog } from './EditBlockedDialog';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from './ui';
 
 type Data = {
@@ -24,20 +27,23 @@ const emojiOf = (category: string | null) =>
 
 /** The Expenses tab (DAN-43): totals, then every expense grouped by day, newest first. */
 export function ExpenseList({
-  splitterId,
-  currency,
+  splitter: details,
   canAdd,
 }: {
-  splitterId: string;
-  currency: string;
+  splitter: Splitter;
   canAdd: boolean;
 }) {
-  const { data, loading, error } = useQuery<Data>(SPLITTER_EXPENSES, {
+  const { id: splitterId, currency } = details;
+  const [blocked, setBlocked] = useState<Transaction | null>(null);
+  const closeBlocked = useCallback(() => setBlocked(null), []);
+  const { data, loading } = useQuery<Data>(SPLITTER_EXPENSES, {
     variables: { id: splitterId },
+    // Show the cached list at once, then what this or another device has changed since.
+    fetchPolicy: 'cache-and-network',
   });
-  if (loading) return <Loading />;
+  if (loading && !data) return <Loading />;
   const splitter = data?.splitter;
-  if (error || !splitter) return <p className="text-destructive">Could not load the expenses.</p>;
+  if (!splitter) return <p className="text-destructive">Could not load the expenses.</p>;
 
   const me = splitter.me;
   const expenses = splitter.transactions.filter((t) => t.type === 'expense');
@@ -79,11 +85,20 @@ export function ExpenseList({
           <SectionTitle>{formatDay(day)}</SectionTitle>
           <ul className={`${cardClass} divide-y divide-border overflow-hidden`}>
             {list.map((t) => (
-              <ExpenseRow key={t.id} expense={t} me={me} currency={currency} />
+              <ExpenseRow
+                key={t.id}
+                expense={t}
+                me={me}
+                currency={currency}
+                editPath={`/s/${splitterId}/expenses/${t.id}`}
+                onBlocked={setBlocked}
+              />
             ))}
           </ul>
         </section>
       ))}
+
+      {blocked && <EditBlockedDialog expense={blocked} splitter={details} onClose={closeBlocked} />}
 
       {/* Floating on a phone, like the add button of an expense app. */}
       {addButton && (
@@ -113,10 +128,14 @@ function ExpenseRow({
   expense,
   me,
   currency,
+  editPath,
+  onBlocked,
 }: {
   expense: Transaction;
   me: MemberRef | null;
   currency: string;
+  editPath: string;
+  onBlocked: (expense: Transaction) => void;
 }) {
   const payer = expense.paidFromFund
     ? 'the fund'
@@ -130,31 +149,56 @@ function ExpenseRow({
       ? `for ${participants[0].member.id === me?.id ? 'you' : participants[0].member.displayName}`
       : `split ${participants.length} ways`;
 
-  return (
-    <li className="flex items-center gap-3 px-3 py-3">
+  const content = (
+    <>
       <span
         aria-hidden
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-xl"
       >
         {emojiOf(expense.category)}
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{expense.description}</p>
-        <p className="truncate text-sm text-muted-foreground">
+      <span className="block min-w-0 flex-1">
+        <span className="block truncate font-medium">{expense.description}</span>
+        <span className="block truncate text-sm text-muted-foreground">
           Paid by {payer} · {split}
-        </p>
+        </span>
         {expense.note && (
-          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{expense.note}</p>
+          <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{expense.note}</span>
         )}
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="font-semibold tabular-nums">{formatAmount(expense.amount, currency)}</p>
+      </span>
+      <span className="block shrink-0 text-right">
+        <span className="block font-semibold tabular-nums">
+          {formatAmount(expense.amount, currency)}
+        </span>
         {mine !== undefined && (
-          <p className="text-xs text-muted-foreground tabular-nums">
+          <span className="block text-xs text-muted-foreground tabular-nums">
             Your part {formatAmount(mine, currency)}
-          </p>
+          </span>
         )}
-      </div>
+      </span>
+      <Icon
+        name={expense.canEdit ? 'edit' : 'lock'}
+        className="h-4 w-4 shrink-0 text-muted-foreground/70"
+      />
+    </>
+  );
+
+  // Tapping a row edits it, or says why this device cannot (DAN-47).
+  const rowClass =
+    'flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none';
+  return (
+    <li>
+      {expense.canEdit ? (
+        <Link to={editPath} className={rowClass}>
+          <span className="sr-only">Edit</span>
+          {content}
+        </Link>
+      ) : (
+        <button type="button" onClick={() => onBlocked(expense)} className={rowClass}>
+          <span className="sr-only">Why this can&apos;t be changed:</span>
+          {content}
+        </button>
+      )}
     </li>
   );
 }

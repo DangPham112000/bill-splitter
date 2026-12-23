@@ -49,8 +49,9 @@ export function DeviceNicknameDialog({ onClose, reason }: Props) {
             {reason === 'join' ? 'Name this device' : 'This device'}
           </h2>
           <p className="text-sm text-muted-foreground">
-            {device ? <strong>{device.label}</strong> : 'This browser'}. What you add here can only
-            be edited from this device, so give it a name your group will recognise.
+            {device ? <strong>{device.label}</strong> : 'This browser'}. Unless your name is linked
+            to your account, what you add here can only be edited from this device, so give it a
+            name your group will recognise.
           </p>
         </div>
 

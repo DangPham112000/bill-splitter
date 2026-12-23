@@ -14,6 +14,7 @@ import { InvitePanel } from '../components/InvitePanel';
 import { SignInPrompt } from '../components/SignInPrompt';
 import { MemberList } from '../components/MemberList';
 import { ExpenseList } from '../components/ExpenseList';
+import { UndoDelete } from '../components/UndoDelete';
 import { BalanceList } from '../components/BalanceList';
 import { Card, EmojiTile, EmptyState, Icon, Loading } from '../components/ui';
 import { btn } from '../lib/styles';
@@ -126,8 +127,7 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
         <div role="tabpanel">
           {shownTab === 'expenses' && (
             <ExpenseList
-              splitterId={splitter.id}
-              currency={splitter.currency}
+              splitter={splitter}
               canAdd={Boolean(splitter.me) && splitter.status === 'open'}
             />
           )}
@@ -142,6 +142,7 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
         </div>
       </div>
 
+      <UndoDelete />
       {isDesktop && <aside className="sticky top-8">{people}</aside>}
     </div>
   );

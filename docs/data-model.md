@@ -54,6 +54,8 @@ A name inside one splitter. Members don't need an account. There is no User coll
 | `normalizedName`    | string                             | Set automatically: lowercase, no accents, `đ` → `d`, single spaces |
 | `role`              | `admin` \| `treasurer` \| `member` | See "Roles" below                                                  |
 | `userId`            | string                             | Optional Clerk user id, set when a signed-in user links the member |
+| `linkedAt`          | Date                               | When someone claimed the name with their account (DAN-47)          |
+| `linkedOnDeviceId`  | string                             | The device they claimed it on (DAN-47)                             |
 | `createdByDeviceId` | string                             | Device that created the name, so it can be offered there again     |
 | `removedAt`         | Date \| null                       | Soft delete; history stays                                         |
 
@@ -82,7 +84,7 @@ How the id is kept (DAN-30, [`backend/src/device.ts`](../backend/src/device.ts),
 - On every page load it calls `registerDevice(deviceId, label)`. The server upserts the device and keeps the id in an httpOnly cookie (`bs_device`, path `/graphql`, 400 days). If the browser sends a brand-new id while the cookie names a known device, `localStorage` was cleared, so the server returns the old id and the browser keeps that. This matters on iPhones: Safari wipes `localStorage` after 7 days without a visit, but not server-set cookies.
 - The label ("iPhone · Safari", "iPhone · Zalo", "Windows · Chrome") is built in the browser from the user agent and is for display only. The user can add a nickname ("Dang's phone"), asked when they first join a splitter on that device (DAN-41) and editable from the footer.
 - A `deviceId` works like a password for that device's entries: the API returns it only for the caller's own device (`ThisDevice`), never for anyone else's. Other devices are shown by label and nickname only.
-- Limits: private browsing, clearing the site's data (cookie included), or opening the link inside another app's browser (Zalo, Facebook) gives a new device. Entries from the old one become read-only there; a treasurer or the admin can still change them.
+- Limits: private browsing, clearing the site's data (cookie included), or opening the link inside another app's browser (Zalo, Facebook) gives a new device. Entries from the old one become read-only there, unless the member is signed in to a linked account; a treasurer or the admin can still change them.
 
 | Field                       | Type   | Notes                                       |
 | --------------------------- | ------ | ------------------------------------------- |
@@ -92,7 +94,7 @@ How the id is kept (DAN-30, [`backend/src/device.ts`](../backend/src/device.ts),
 | `agentUserId`               | string | Set only on an account's "AI agent" device  |
 | `firstSeenAt`, `lastSeenAt` | Date   |                                             |
 
-**AI agent device (DAN-125).** An agent calling `/mcp` has no browser, so each account gets one server-side device labelled "AI agent" (`agentDeviceId` in [`backend/src/apiKeys.ts`](../backend/src/apiKeys.ts)), unique by `agentUserId`. Its `deviceId` is never sent to any client. Expenses the agent adds are bound to it like any device's: the agent can change them later; the app on a phone cannot, except for the admin and treasurers.
+**AI agent device (DAN-125).** An agent calling `/mcp` has no browser, so each account gets one server-side device labelled "AI agent" (`agentDeviceId` in [`backend/src/apiKeys.ts`](../backend/src/apiKeys.ts)), unique by `agentUserId`. Its `deviceId` is never sent to any client. Expenses the agent adds are bound to it like any device's: the agent can change them later, and so can the member in the app while signed in (see Edit rights).
 
 ## ApiKey
 
@@ -133,7 +135,7 @@ One movement of money in a splitter.
 | `paidFromFund`            | boolean                      | Expense paid from the initial fund                   |
 | `split`                   | `{ method, participants[] }` | Who shares an expense or income                      |
 | `createdByMemberId`       | ObjectId → Member            |                                                      |
-| `createdByDeviceId`       | string → Device              | Edit rights are bound to this device                 |
+| `createdByDeviceId`       | string → Device              | Edit rights are bound to this device (see below)     |
 | `deletedAt`               | Date \| null                 | Soft delete                                          |
 
 Rules per type, enforced on validation:
@@ -153,7 +155,16 @@ The split is worked out by `splitAmount()` in [`shared/src/split.ts`](../shared/
 
 Indexes: `splitterId + deletedAt + date` (the transaction list), `splitterId + createdByMemberId` ("my transactions"), `createdByDeviceId`.
 
-**Edit rights.** A member edits a transaction only from the device in `createdByDeviceId`; from another device the app shows which device created it. Admins and treasurers can adjust any transaction. `updateExpense` (DAN-125) enforces this in the API through `editRight` in [`backend/src/graphql/transactions.ts`](../backend/src/graphql/transactions.ts); the edit screen and the "added on another device" message are still DAN-47.
+**Edit rights (DAN-47).** `editRight` in [`backend/src/graphql/transactions.ts`](../backend/src/graphql/transactions.ts) decides who may change or delete a transaction, for `updateExpense`, `deleteExpense`, `restoreExpense` and the MCP tools alike. On a locked splitter nobody may. Otherwise:
+
+- The admin and treasurers may change any transaction.
+- The member who added it may, from the device in `createdByDeviceId`.
+- That member may also do so from any device while signed in to the account their name is linked to. An AI agent acts as that account, so it counts too.
+- Exception: anyone with the join link can claim a name nobody has linked yet. So when a name was claimed (`Member.linkedAt`), entries made earlier stay bound to their device, unless that is the device the name was claimed on (`linkedOnDeviceId`). Otherwise signing in and claiming someone's name would be a way around the device rule. Names the admin or an event linked up front, and links from before DAN-47, have no `linkedAt` and no such limit.
+
+`Transaction.canEdit` and `editBlock` (`locked`, `other_person`, `other_device`) tell the client; when blocked, the app shows who can change it and on which device it was added (`addedOn`: label and nickname, never the id) instead of the form.
+
+**Deleting.** `deleteExpense` sets `deletedAt` and `restoreExpense` clears it (the "Undo" after deleting), unless someone in the expense has been removed since. A restore is logged as `create`.
 
 ## Balances and settlement
 

@@ -23,6 +23,13 @@ export type Transaction = {
   } | null;
   createdBy: MemberRef;
   addedOnThisDevice: boolean;
+  /** Where it was added, e.g. "iPhone · Safari" and "Dang's phone". */
+  addedOn: { label: string; nickname: string | null };
+  /** Whether this caller may change or delete it, and why not (DAN-47). */
+  canEdit: boolean;
+  editBlock: 'locked' | 'other_person' | 'other_device' | null;
+  /** ISO 8601 */
+  createdAt: string;
 };
 
 export type MemberBalance = {
@@ -95,6 +102,10 @@ export const SPLITTER_EXPENSES = gql`
         }
         createdBy { ${MEMBER_REF} }
         addedOnThisDevice
+        addedOn { label nickname }
+        canEdit
+        editBlock
+        createdAt
       }
       ${BALANCES}
     }
@@ -126,6 +137,30 @@ export const SPLITTER_BALANCES = gql`
 export const ADD_EXPENSE = gql`
   mutation AddExpense($splitterId: ID!, $input: AddExpenseInput!) {
     addExpense(splitterId: $splitterId, input: $input) {
+      id
+    }
+  }
+`;
+
+export const UPDATE_EXPENSE = gql`
+  mutation UpdateExpense($id: ID!, $input: UpdateExpenseInput!) {
+    updateExpense(id: $id, input: $input) {
+      id
+    }
+  }
+`;
+
+export const DELETE_EXPENSE = gql`
+  mutation DeleteExpense($id: ID!) {
+    deleteExpense(id: $id) {
+      id
+    }
+  }
+`;
+
+export const RESTORE_EXPENSE = gql`
+  mutation RestoreExpense($id: ID!) {
+    restoreExpense(id: $id) {
       id
     }
   }

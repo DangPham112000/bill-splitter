@@ -113,7 +113,8 @@ export function Icon({
     | 'check'
     | 'close'
     | 'calendar'
-    | 'bot';
+    | 'bot'
+    | 'lock';
   className?: string;
 }) {
   const paths: Record<typeof name, ReactNode> = {
@@ -164,6 +165,12 @@ export function Icon({
       <>
         <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
         <path d="M3.5 10h17M8 3v4M16 3v4" />
+      </>
+    ),
+    lock: (
+      <>
+        <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+        <path d="M8 10.5V7.5a4 4 0 018 0v3" />
       </>
     ),
     bot: (

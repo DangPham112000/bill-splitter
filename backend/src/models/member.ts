@@ -12,6 +12,10 @@ const memberSchema = new Schema(
     role: { type: String, enum: MEMBER_ROLES, default: 'member' },
     // Clerk user id, set when the member is linked to a signed-in account (required for the admin).
     userId: { type: String },
+    // When and on which device someone linked the name to their own account (DAN-47). Unset when
+    // the admin or an event named the account up front, and on links made before DAN-47.
+    linkedAt: { type: Date },
+    linkedOnDeviceId: { type: String },
     // Device that created this name, so it can be offered again on that device.
     createdByDeviceId: { type: String },
     // Soft delete: removed members keep their history.

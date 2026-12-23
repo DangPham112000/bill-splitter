@@ -205,7 +205,7 @@ async function presentExpenses(
     id ? (members.get(id.toString())?.displayName ?? 'Removed member') : null;
   const currency = splitter.currency;
   return transactions.map((t) => {
-    const edit = editRight(t, me, role, context);
+    const edit = editRight(splitter, t, me, role, context);
     return {
       id: t._id.toString(),
       type: t.type,
@@ -298,10 +298,10 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         `Current time: ${now.toISOString()} (${new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(now)} in ${timeZone}). "Today" is ${today}. Dates are YYYY-MM-DD.`,
         'Each splitter has one currency (VND unless chosen otherwise when creating it). Send amounts as people write them ("300k", "1.2tr", 300000); results give integer minor units plus amountText to quote.',
         "You act as the user's own member in each splitter (the name linked to their account). A splitter they only joined on a phone without signing in is not visible here: ask them to open it in the app and link their account.",
-        'Roles: the admin (creator) adds members and can change any expense; treasurers can change any expense and add expenses paid by someone else; other members add expenses they paid and change only the ones they added from the same place (the app or this agent). get_splitter shows canEdit and where each expense was added.',
+        'Roles: the admin (creator) adds members and can change any expense; treasurers can change any expense and add expenses paid by someone else; other members add expenses they paid and change only the ones they added themselves, in the app or through this agent. get_splitter shows canEdit and where each expense was added.',
         'add_expense uses the same defaults as the app form: paid by the user, split equally between every member, today, the splitter currency. Ask only for what the user did not say.',
         'add_expense and update_expense refuse with created/updated=false when a similar expense already exists; show the duplicates to the user and retry with allowDuplicate=true only if they say it is a different expense. check_duplicate_expense checks without saving.',
-        'Nothing can be deleted from here: removing a member is done in the app.',
+        'Nothing can be deleted from here: deleting an expense or removing a member is done in the app.',
       ].join('\n'),
     },
   );
@@ -593,7 +593,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
     {
       title: 'Update expense',
       description:
-        'Change an expense; only the fields given change. Allowed for the admin and treasurers, or for the member who added it from this agent (see canEdit in get_splitter). When the amount, description or date changes, refuses with updated=false if it would then look like another expense, unless allowDuplicate is true.',
+        'Change an expense; only the fields given change. Allowed for the admin and treasurers, or for the member who added it (see canEdit and whyNotEditable in get_splitter). When the amount, description or date changes, refuses with updated=false if it would then look like another expense, unless allowDuplicate is true.',
       inputSchema: {
         expenseId: z.string().describe('Expense id, from get_splitter'),
         description: z.string().min(1).max(200).optional(),

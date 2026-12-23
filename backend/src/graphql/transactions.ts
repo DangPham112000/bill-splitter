@@ -16,6 +16,7 @@ import { deviceMember } from '../memberDevices.js';
 import { can, roleOf, type Role } from '../permissions.js';
 import {
   AuditLogModel,
+  DeviceModel,
   MemberModel,
   SplitterModel,
   TransactionModel,
@@ -83,32 +84,107 @@ interface UpdateExpenseInput {
 const notFoundTransaction = () =>
   new GraphQLError('Expense not found', { extensions: { code: 'NOT_FOUND' } });
 
+/** Why the caller cannot change a transaction. Matches the GraphQL enum EditBlock. */
+export type EditBlock = 'locked' | 'other_person' | 'other_device';
+
+export type EditRight = { allowed: true } | { allowed: false; block: EditBlock; reason: string };
+
 /**
- * Whether the caller may change a transaction (DAN-47): the admin and treasurers always; the
- * member who added it only from the device it was added on (an AI agent counts as its own
- * device, see agentDeviceId).
+ * Whether the caller may change or delete a transaction (DAN-47). The admin and treasurers always
+ * may. The member who added it may from the device it was added on, or from any device while signed
+ * in to the account their name is linked to (an AI agent acts as that account).
+ *
+ * One exception keeps a linked account from getting around the device rule: anyone with the join
+ * link can claim an unlinked name, so entries made before the claim, on a device other than the
+ * one it was claimed on, stay bound to that device.
  */
 export function editRight(
-  transaction: Pick<TransactionDoc, 'createdByMemberId' | 'createdByDeviceId'>,
+  splitter: Pick<SplitterDoc, 'status'>,
+  transaction: TransactionDoc,
   me: MemberDoc | null,
   role: Role | null,
   context: Context,
-): { allowed: true } | { allowed: false; reason: string } {
+): EditRight {
+  if (splitter.status === 'locked') {
+    return {
+      allowed: false,
+      block: 'locked',
+      reason: 'This splitter is locked, so expenses cannot change',
+    };
+  }
   if (can(role, 'editAnyTransaction')) return { allowed: true };
   if (!me || !transaction.createdByMemberId.equals(me._id)) {
     return {
       allowed: false,
+      block: 'other_person',
       reason: 'Only the person who added this, the admin or a treasurer can change it',
     };
   }
-  if (transaction.createdByDeviceId !== context.deviceId) {
-    return {
-      allowed: false,
-      reason:
-        'This was added on another device, so it can only be changed there, or by the admin or a treasurer',
-    };
+  if (transaction.createdByDeviceId === context.deviceId) return { allowed: true };
+  if (context.clerkId && me.userId === context.clerkId) {
+    const sinceClaim = !me.linkedAt || createdAtOf(transaction) >= me.linkedAt;
+    if (sinceClaim || transaction.createdByDeviceId === me.linkedOnDeviceId) {
+      return { allowed: true };
+    }
   }
-  return { allowed: true };
+  return {
+    allowed: false,
+    block: 'other_device',
+    reason:
+      'This was added on another device, so it can only be changed there, or by the admin or a treasurer',
+  };
+}
+
+const createdAtOf = (transaction: TransactionDoc) =>
+  (transaction as unknown as { createdAt: Date }).createdAt;
+
+/** An expense the caller is about to change or delete, once every right has been checked. */
+async function findChangeable(id: string, context: Context, { deleted = false } = {}) {
+  const expense = mongoose.isValidObjectId(id)
+    ? await TransactionModel.findOne({
+        _id: id,
+        type: 'expense',
+        deletedAt: deleted ? { $ne: null } : null,
+      })
+    : null;
+  if (!expense) throw notFoundTransaction();
+  const splitter = await findReadable(expense.splitterId.toString(), context).catch(() => {
+    throw notFoundTransaction();
+  });
+  const me = await myMember(splitter, context);
+  if (!me) throw forbidden('Join this splitter before changing expenses');
+  const device = await requireDevice(context.deviceId);
+  const role = await roleOf(splitter, context);
+  const edit = editRight(splitter, expense, me, role, context);
+  if (!edit.allowed) {
+    throw new GraphQLError(edit.reason, {
+      extensions: { code: 'FORBIDDEN', editBlock: edit.block },
+    });
+  }
+  return { expense, splitter, me, device, role };
+}
+
+/** What the Transaction resolvers need, loaded once for a whole list. */
+async function transactionViews(
+  splitter: SplitterDoc,
+  transactions: TransactionDoc[],
+  context: Context,
+): Promise<TransactionView[]> {
+  const [members, devices, me, role] = await Promise.all([
+    membersById(splitter._id),
+    DeviceModel.find({
+      deviceId: { $in: [...new Set(transactions.map((t) => t.createdByDeviceId))] },
+    }).select('deviceId label nickname'),
+    myMember(splitter, context),
+    roleOf(splitter, context),
+  ]);
+  const byDeviceId = new Map(devices.map((d) => [d.deviceId, d]));
+  return transactions.map((transaction) => ({
+    transaction,
+    members,
+    device: byDeviceId.get(transaction.createdByDeviceId) ?? null,
+    edit: editRight(splitter, transaction, me, role, context),
+  }));
 }
 
 /**
@@ -214,9 +290,7 @@ export async function findDuplicateExpenses(
   }).sort({ createdAt: -1 });
   const recent = Date.now() - RECENT_MS;
   return candidates.filter(
-    (t) =>
-      similarText(t.description, expense.description) ||
-      (t as unknown as { createdAt: Date }).createdAt.getTime() > recent,
+    (t) => similarText(t.description, expense.description) || createdAtOf(t).getTime() > recent,
   );
 }
 
@@ -309,35 +383,18 @@ export const transactionResolvers = {
         before: null,
         after: transaction.toObject(),
       });
-      return { transaction, members: await membersById(splitter._id) };
+      return (await transactionViews(splitter, [transaction], context))[0];
     },
 
     /**
-     * Change an expense (DAN-125, the server half of DAN-47). Only the fields given change. The
-     * member who added it may change it from the device it was added on; the admin and treasurers
-     * may change any expense.
+     * Change an expense (DAN-125, DAN-47). Only the fields given change. See editRight for who may.
      */
     updateExpense: async (
       _parent: unknown,
       { id, input }: { id: string; input: UpdateExpenseInput },
       context: Context,
     ) => {
-      const existing = mongoose.isValidObjectId(id)
-        ? await TransactionModel.findOne({ _id: id, type: 'expense', deletedAt: null })
-        : null;
-      if (!existing) throw notFoundTransaction();
-      const splitter = await findReadable(existing.splitterId.toString(), context).catch(() => {
-        throw notFoundTransaction();
-      });
-      if (splitter.status === 'locked') {
-        throw forbidden('This splitter is locked, so expenses cannot change');
-      }
-      const me = await myMember(splitter, context);
-      if (!me) throw forbidden('Join this splitter before changing expenses');
-      const device = await requireDevice(context.deviceId);
-      const role = await roleOf(splitter, context);
-      const edit = editRight(existing, me, role, context);
-      if (!edit.allowed) throw forbidden(edit.reason);
+      const { expense: existing, splitter, me, device, role } = await findChangeable(id, context);
 
       const amount = input.amount ?? existing.amount;
       let split: SplitInput;
@@ -388,7 +445,63 @@ export const transactionResolvers = {
         before,
         after: existing.toObject(),
       });
-      return { transaction: existing, members: await membersById(splitter._id) };
+      return (await transactionViews(splitter, [existing], context))[0];
+    },
+
+    /**
+     * Delete an expense (DAN-47), with the same rights as changing it. A soft delete: balances
+     * drop it at once and restoreExpense brings it back.
+     */
+    deleteExpense: async (_parent: unknown, { id }: { id: string }, context: Context) => {
+      const { expense, splitter, me, device } = await findChangeable(id, context);
+      const before = expense.toObject();
+      expense.deletedAt = new Date();
+      await expense.save();
+      await AuditLogModel.create({
+        splitterId: splitter._id,
+        entity: 'transaction',
+        transactionId: expense._id,
+        action: 'delete',
+        memberId: me._id,
+        deviceId: device.deviceId,
+        before,
+        after: null,
+      });
+      return splitter;
+    },
+
+    /** Undo deleteExpense, for whoever could delete it. */
+    restoreExpense: async (_parent: unknown, { id }: { id: string }, context: Context) => {
+      const { expense, splitter, me, device } = await findChangeable(id, context, {
+        deleted: true,
+      });
+      // A member can be removed once nothing live refers to them, so check they are all still here.
+      const active = new Set(
+        (await activeMembers(splitter._id)).map((member) => member._id.toString()),
+      );
+      const involved = [
+        expense.createdByMemberId,
+        expense.paidByMemberId,
+        ...(expense.split?.participants.map((p) => p.memberId) ?? []),
+      ];
+      if (involved.some((memberId) => memberId && !active.has(memberId.toString()))) {
+        throw badInput(
+          'Someone in this expense has left the splitter since. Add the expense again instead.',
+        );
+      }
+      expense.deletedAt = null;
+      await expense.save();
+      await AuditLogModel.create({
+        splitterId: splitter._id,
+        entity: 'transaction',
+        transactionId: expense._id,
+        action: 'create',
+        memberId: me._id,
+        deviceId: device.deviceId,
+        before: null,
+        after: expense.toObject(),
+      });
+      return splitter;
     },
   },
 
@@ -402,13 +515,8 @@ export const transactionResolvers = {
       return Boolean(me && !me.userId);
     },
 
-    transactions: async (splitter: SplitterDoc) => {
-      const [transactions, members] = await Promise.all([
-        liveTransactions(splitter._id),
-        membersById(splitter._id),
-      ]);
-      return transactions.map((transaction) => ({ transaction, members }));
-    },
+    transactions: async (splitter: SplitterDoc, _args: unknown, context: Context) =>
+      transactionViews(splitter, await liveTransactions(splitter._id), context),
 
     balances: async (splitter: SplitterDoc) => {
       const { balances, members } = await balancesOf(splitter);
@@ -474,8 +582,14 @@ export const transactionResolvers = {
       },
     addedOnThisDevice: ({ transaction }: TransactionView, _args: unknown, context: Context) =>
       transaction.createdByDeviceId === context.deviceId,
-    createdAt: ({ transaction }: TransactionView) =>
-      (transaction as unknown as { createdAt: Date }).createdAt.toISOString(),
+    // Label and nickname only: a deviceId works like a password for that device's entries.
+    addedOn: ({ device }: TransactionView) => ({
+      label: device?.label ?? 'Unknown device',
+      nickname: device?.nickname ?? null,
+    }),
+    canEdit: ({ edit }: TransactionView) => edit.allowed,
+    editBlock: ({ edit }: TransactionView) => (edit.allowed ? null : edit.block),
+    createdAt: ({ transaction }: TransactionView) => createdAtOf(transaction).toISOString(),
   },
 };
 
@@ -485,6 +599,10 @@ const FUND = 'fund';
 type TransactionView = {
   transaction: TransactionDoc & Transaction;
   members: Map<string, MemberDoc>;
+  /** Where it was added. */
+  device: { label: string; nickname?: string | null } | null;
+  /** What the caller may do with it. */
+  edit: EditRight;
 };
 
 const memberOf = (
