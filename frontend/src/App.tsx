@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
+import { PullToRefresh } from './components/PullToRefresh';
 import { HomePage } from './pages/HomePage';
 import { CreateSplitterPage } from './pages/CreateSplitterPage';
 import { SplitterPage } from './pages/SplitterPage';
@@ -19,7 +20,13 @@ export default function App() {
     <Routes>
       {authEnabled && <Route path="sign-in/*" element={<SignInPage mode="sign-in" />} />}
       {authEnabled && <Route path="sign-up/*" element={<SignInPage mode="sign-up" />} />}
-      <Route element={<Layout />}>
+      <Route
+        element={
+          <PullToRefresh>
+            <Layout />
+          </PullToRefresh>
+        }
+      >
         <Route index element={<HomePage />} />
         <Route path="new" element={<CreateSplitterPage />} />
         <Route path="s/:id" element={<SplitterPage />} />

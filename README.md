@@ -69,10 +69,12 @@ Chat apps read a page without running JavaScript, so link previews come from the
 
 ## iPhone Home Screen app
 
-Added to the Home Screen, the site opens full screen like an app (the `apple-*` tags in `frontend/index.html`). Tags are read when it is added, so an older icon has to be removed and added again.
+Added to the Home Screen, the site opens full screen like an app (`frontend/public/manifest.json` and the tags in `frontend/index.html`). They are read when it is added, so an older icon has to be removed and added again.
 
 - iOS gives that app its own storage. Since iOS 17.2 it copies Safari's cookies once, when the icon is added, so the `bs_device` cookie makes the app the same device as that Safari and edit rights carry over (`DeviceProvider` then reloads what was asked before the device was restored). On older versions, it is a separate device: a signed-out person pastes their invite link (`JoinByLink`).
 - Links tapped in a chat always open in Safari, never in this app. Links from the app to other sites open in Safari (`openInSafari`, as in Event Manager).
+- The manifest's `scope` tells iOS which pages belong to the app. Without it, opening a splitter showed Safari's bars. A link from another Home Screen app, such as Event Manager's "Open bill", still opens in that app's Safari view: iOS cannot open one Home Screen app from another.
+- Pulling down on the splitter list or a splitter refreshes it, and loads a new version of the app if one was deployed (`PullToRefresh`, `refreshApp`). `lockPageBounce` keeps the page still when there is nothing to scroll. Both come from Event Manager (DAN-138).
 - There is no reload button there, so the splitter list and page load new data when the person comes back to the app (`useRefreshOnReturn`). Forms do not.
 - Anything fixed to the top or bottom of the screen must leave room with `env(safe-area-inset-*)`.
 

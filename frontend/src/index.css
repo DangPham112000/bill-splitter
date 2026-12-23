@@ -203,6 +203,11 @@
   html {
     -webkit-tap-highlight-color: transparent;
   }
+  /* PullToRefresh replaces the browser's own; lockPageBounce covers what iOS still lets through. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
   body {
     @apply font-sans text-foreground antialiased;
     min-height: 100dvh;
