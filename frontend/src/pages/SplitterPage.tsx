@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { currencySymbol } from '@bill-splitter/shared';
 import {
@@ -14,6 +14,7 @@ import { InvitePanel } from '../components/InvitePanel';
 import { SignInPrompt } from '../components/SignInPrompt';
 import { MemberList } from '../components/MemberList';
 import { ExpenseList } from '../components/ExpenseList';
+import { MySpending } from '../components/MySpending';
 import { UndoDelete } from '../components/UndoDelete';
 import { BalanceList } from '../components/BalanceList';
 import { Card, EmojiTile, EmptyState, Icon, Loading } from '../components/ui';
@@ -21,12 +22,14 @@ import { btn } from '../lib/styles';
 import { useAuthState } from '../lib/useAuthState';
 import { useIsDesktop } from '../lib/useIsDesktop';
 
-type Tab = 'expenses' | 'balances' | 'members';
+type Tab = 'expenses' | 'balances' | 'members' | 'me';
 
-const TABS: { id: Tab; label: string; icon: 'receipt' | 'scale' | 'users' }[] = [
+const TABS: { id: Tab; label: string; icon: 'receipt' | 'scale' | 'users' | 'lock' }[] = [
   { id: 'expenses', label: 'Expenses', icon: 'receipt' },
   { id: 'balances', label: 'Balances', icon: 'scale' },
   { id: 'members', label: 'Members', icon: 'users' },
+  // Only the caller's own (DAN-135), so it needs a name here; the lock says it is private.
+  { id: 'me', label: 'Only me', icon: 'lock' },
 ];
 
 export function SplitterPage() {
@@ -59,15 +62,20 @@ export function SplitterPage() {
 }
 
 /**
- * Phone: header, then tabs for expenses, balances and members, like a mobile expense app.
- * Desktop: expenses and balances on the left, the people (invite link and members) on the right.
+ * Phone: header, then tabs for expenses, balances, members and the person's own spending.
+ * Desktop: the same tabs without members on the left, the people (invite link and members) on the right.
  */
 function SplitterView({ splitter }: { splitter: Splitter }) {
   const isDesktop = useIsDesktop();
-  const [tab, setTab] = useState<Tab>('expenses');
-  const tabs = isDesktop ? TABS.filter((t) => t.id !== 'members') : TABS;
+  // In the address, so coming back from a form or reloading stays on the same tab.
+  const [params, setParams] = useSearchParams();
+  const setTab = (tab: Tab) =>
+    setParams(tab === 'expenses' ? {} : { tab }, { replace: true, preventScrollReset: true });
   // The members tab does not exist on desktop, where members sit in the side column.
-  const shownTab = isDesktop && tab === 'members' ? 'expenses' : tab;
+  const tabs = TABS.filter(
+    (t) => (t.id !== 'members' || !isDesktop) && (t.id !== 'me' || splitter.me),
+  );
+  const shownTab = tabs.find((t) => t.id === params.get('tab'))?.id ?? 'expenses';
 
   const people = (
     <div className="flex flex-col gap-5">
@@ -108,16 +116,24 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
                 role="tab"
                 aria-selected={shownTab === t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium transition-colors ${
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-1 py-2 text-sm whitespace-nowrap sm:px-3 font-medium transition-colors ${
                   shownTab === t.id
                     ? 'glass-thumb text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                <Icon name={t.icon} className="h-4 w-4" />
+                {/* Four labels fill a phone's width, so only the private tab keeps its icon there. */}
+                <Icon
+                  name={t.icon}
+                  className={
+                    t.id === 'me' ? 'h-3.5 w-3.5 sm:h-4 sm:w-4' : 'hidden h-4 w-4 sm:block'
+                  }
+                />
                 {t.label}
                 {t.id === 'members' && (
-                  <span className="text-xs text-muted-foreground">{splitter.members.length}</span>
+                  <span className="hidden text-xs text-muted-foreground min-[400px]:inline">
+                    {splitter.members.length}
+                  </span>
                 )}
               </button>
             ))}
@@ -139,6 +155,7 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
             />
           )}
           {shownTab === 'members' && people}
+          {shownTab === 'me' && <MySpending splitter={splitter} />}
         </div>
       </div>
 

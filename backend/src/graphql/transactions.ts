@@ -40,12 +40,16 @@ interface SplitInput {
   participants: { memberId: string; shares?: number | null; amount?: number | null }[];
 }
 
-interface AddExpenseInput {
+/** What a group expense and a personal one (DAN-135) have in common. */
+export interface ExpenseDetailsInput {
   amount: number;
   description: string;
   date?: string | null;
   category?: string | null;
   note?: string | null;
+}
+
+interface AddExpenseInput extends ExpenseDetailsInput {
   paidByMemberId?: string | null;
   paidFromFund?: boolean | null;
   split: SplitInput;
@@ -187,6 +191,22 @@ async function transactionViews(
   }));
 }
 
+/** Check and clean the amount, text, category and date of an expense, group or personal. */
+export function expenseDetails(input: ExpenseDetailsInput) {
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+    throw badInput('The amount must be more than 0');
+  }
+  const description = input.description.replace(/\s+/g, ' ').trim();
+  if (!description) throw badInput('Say what the expense was for');
+  if (description.length > 200) throw badInput('Keep the description under 200 characters');
+  const note = input.note?.trim() || undefined;
+  if (note && note.length > 1000) throw badInput('Keep the note under 1000 characters');
+  const category = input.category || undefined;
+  if (category && !isExpenseCategory(category)) throw badInput(`Unknown category ${category}`);
+  const date = parseDay(input.date, 'date') ?? today();
+  return { amount: input.amount, description, category, note, date };
+}
+
 /**
  * Check an expense as the add form sends it and work out what to store: the payer, the split
  * amounts and the cleaned text. Shared by addExpense and updateExpense (and so by the MCP tools),
@@ -199,16 +219,7 @@ async function expenseFields(
   input: AddExpenseInput,
   existing?: TransactionDoc,
 ) {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
-    throw badInput('The amount must be more than 0');
-  }
-  const description = input.description.replace(/\s+/g, ' ').trim();
-  if (!description) throw badInput('Say what the expense was for');
-  if (description.length > 200) throw badInput('Keep the description under 200 characters');
-  const note = input.note?.trim() || undefined;
-  if (note && note.length > 1000) throw badInput('Keep the note under 1000 characters');
-  const category = input.category || undefined;
-  if (category && !isExpenseCategory(category)) throw badInput(`Unknown category ${category}`);
+  const details = expenseDetails(input);
   if (!SPLIT_METHODS.includes(input.split.method)) throw badInput('Unknown split method');
 
   const members = await activeMembers(splitter._id);
@@ -248,22 +259,18 @@ async function expenseFields(
   }
 
   return {
-    amount: input.amount,
-    description,
-    category,
-    note,
-    date: parseDay(input.date, 'date') ?? today(),
+    ...details,
     paidByMemberId: payer?._id,
     paidFromFund,
     split: { method: input.split.method, participants: shares },
   };
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 /** An expense with the same amount added this recently is probably a retry of the same one. */
-const RECENT_MS = 15 * 60 * 1000;
+export const RECENT_MS = 15 * 60 * 1000;
 
-const similarText = (a: string, b: string) => {
+export const similarText = (a: string, b: string) => {
   const x = normalizeName(a);
   const y = normalizeName(b);
   return Boolean(x && y) && (x === y || x.includes(y) || y.includes(x));
@@ -295,7 +302,7 @@ export async function findDuplicateExpenses(
 }
 
 /** Today in Vietnam, as the date of an expense entered without one. */
-const today = () =>
+export const today = () =>
   new Date(
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()) +
       'T00:00:00Z',

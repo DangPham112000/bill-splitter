@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useMutation } from '@apollo/client/react';
+import { RESTORE_PERSONAL_EXPENSE } from '../graphql/personalExpenses';
 import { RESTORE_EXPENSE } from '../graphql/transactions';
 import type { DeletedExpense } from '../lib/deletedExpense';
 
@@ -8,19 +9,22 @@ const SHOWN_MS = 10_000;
 
 /** "Deleted … Undo" at the bottom of the splitter page, right after deleting an expense. */
 export function UndoDelete() {
-  const { state, pathname } = useLocation();
+  const { state, pathname, search } = useLocation();
   const deleted = (state as { deletedExpense?: DeletedExpense } | null)?.deletedExpense;
   const navigate = useNavigate();
-  const [restore, { loading }] = useMutation(RESTORE_EXPENSE, {
-    // Whichever tab is open.
-    refetchQueries: 'active',
-  });
+  const [restore, { loading }] = useMutation(
+    deleted?.personal ? RESTORE_PERSONAL_EXPENSE : RESTORE_EXPENSE,
+    {
+      // Whichever tab is open.
+      refetchQueries: 'active',
+    },
+  );
   const [error, setError] = useState<string | null>(null);
 
   // Drop it from the history entry too, so Back or a reload does not offer it again.
   const dismiss = useCallback(
-    () => navigate(pathname, { replace: true, state: null, preventScrollReset: true }),
-    [navigate, pathname],
+    () => navigate(pathname + search, { replace: true, state: null, preventScrollReset: true }),
+    [navigate, pathname, search],
   );
 
   useEffect(() => {

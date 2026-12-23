@@ -15,15 +15,22 @@ import { findUser } from '../coreUsers.js';
 import { roleOf } from '../permissions.js';
 import { DeviceModel, SplitterModel, TransactionModel } from '../models/index.js';
 import { resolvers } from '../graphql/resolvers.js';
-import { activeMembers, countMembers, formatDay } from '../graphql/splitters.js';
+import { activeMembers, countMembers, formatDay, parseDay } from '../graphql/splitters.js';
 import {
   editRight,
   findDuplicateExpenses,
   liveTransactions,
   membersById,
   myMember,
+  today as todayDate,
   transactionResolvers,
 } from '../graphql/transactions.js';
+import {
+  findDuplicatePersonalExpenses,
+  findOwnExpense,
+  mySpending,
+  type PersonalExpenseDoc,
+} from '../graphql/personalExpenses.js';
 
 /**
  * Bill Splitter's MCP server (DAN-125), so an agent can do what the forms do: list and read
@@ -236,6 +243,16 @@ async function presentExpenses(
   });
 }
 
+const presentPersonalExpense = (e: PersonalExpenseDoc, currency: string) => ({
+  id: e._id.toString(),
+  description: e.description,
+  amount: e.amount,
+  amountText: money(e.amount, currency),
+  date: formatDay(e.date),
+  ...(e.category && { category: e.category }),
+  ...(e.note && { note: e.note }),
+});
+
 interface SplitArg {
   method: (typeof SPLIT_METHODS)[number];
   participants?: { member: string; shares?: number; amount?: string | number }[];
@@ -283,6 +300,12 @@ async function duplicateReport(splitter: SplitterDoc, found: TransactionDoc[], c
   };
 }
 
+const personalDuplicateReport = (found: PersonalExpenseDoc[], currency: string) => ({
+  reason:
+    'This looks like a personal expense the user already added. Show it and ask; retry with allowDuplicate=true only if they confirm it is a different one.',
+  duplicates: found.map((e) => presentPersonalExpense(e, currency)),
+});
+
 /** An MCP server acting as one signed-in user. Created per request (stateless). */
 export async function createMcpServer(context: Context): Promise<McpServer> {
   const clerkId = context.clerkId!;
@@ -301,6 +324,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         'Roles: the admin (creator) adds members and can change any expense; treasurers can change any expense and add expenses paid by someone else; other members add expenses they paid and change only the ones they added themselves, in the app or through this agent. get_splitter shows canEdit and where each expense was added.',
         'add_expense uses the same defaults as the app form: paid by the user, split equally between every member, today, the splitter currency. Ask only for what the user did not say.',
         'add_expense and update_expense refuse with created/updated=false when a similar expense already exists; show the duplicates to the user and retry with allowDuplicate=true only if they say it is a different expense. check_duplicate_expense checks without saving.',
+        "Personal expenses are what the user bought just for themselves on the trip (souvenirs, own shopping). Only the user can see them; they are not split and change nobody's balance. Use add_personal_expense for those and add_expense for anything shared; ask when it is unclear. get_my_spending answers what the trip cost the user.",
         'Nothing can be deleted from here: deleting an expense or removing a member is done in the app.',
       ].join('\n'),
     },
@@ -680,6 +704,164 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         };
         const [expense] = await presentExpenses([updated.transaction], splitter, context);
         return { updated: true, expense, url: splitterUrl(splitter._id) };
+      },
+    ),
+  );
+
+  server.registerTool(
+    'get_my_spending',
+    {
+      title: 'Get my spending',
+      description:
+        "What a splitter cost the user in total: their personal expenses plus their part of the group's expenses, by category, with the personal expenses listed. Private to the user.",
+      inputSchema: { splitterId: splitterId() },
+      annotations: { readOnlyHint: true },
+    },
+    tool(async ({ splitterId }: { splitterId: string }) => {
+      const splitter = await readableSplitter(splitterId, context);
+      const currency = splitter.currency;
+      const spending = await mySpending(splitter, context);
+      if (!spending) throw new ToolInputError('The user has not joined this splitter.');
+      return {
+        splitter: splitter.name,
+        currency,
+        total: spending.total,
+        totalText: money(spending.total, currency),
+        personalText: money(spending.personal, currency),
+        groupShareText: money(spending.groupShare, currency),
+        byCategory: spending.byCategory.map((c) => ({
+          category: c.category ?? 'none',
+          totalText: money(c.personal + c.groupShare, currency),
+          personalText: money(c.personal, currency),
+          groupShareText: money(c.groupShare, currency),
+        })),
+        personalExpenses: spending.expenses.map((e) => presentPersonalExpense(e, currency)),
+      };
+    }),
+  );
+
+  server.registerTool(
+    'add_personal_expense',
+    {
+      title: 'Add personal expense',
+      description:
+        'Add something the user bought just for themselves during the trip. Only the user can see it, and it is not split with anyone. Refuses with created=false and the look-alikes when the user already has a similar personal expense, unless allowDuplicate is true.',
+      inputSchema: {
+        splitterId: splitterId(),
+        description: z.string().min(1).max(200).describe('What it was for, e.g. "Quà lưu niệm"'),
+        amount: amount(),
+        date: day().optional().describe('Default: today'),
+        category: category().optional(),
+        note: z.string().max(1000).optional(),
+        allowDuplicate: allowDuplicate(),
+      },
+    },
+    tool(
+      async (args: {
+        splitterId: string;
+        description: string;
+        amount: string | number;
+        date?: string;
+        category?: string;
+        note?: string;
+        allowDuplicate?: boolean;
+      }) => {
+        const splitter = await readableSplitter(args.splitterId, context);
+        const currency = splitter.currency;
+        const input = {
+          amount: toAmount(args.amount, currency),
+          description: args.description,
+          date: args.date ?? null,
+          category: args.category ?? null,
+          note: args.note ?? null,
+        };
+        if (!args.allowDuplicate) {
+          const found = await findDuplicatePersonalExpenses(
+            splitter,
+            { ...input, date: parseDay(input.date, 'date') ?? todayDate() },
+            context,
+          );
+          if (found.length) {
+            return { created: false, ...personalDuplicateReport(found, currency) };
+          }
+        }
+        const expense = (await M.addPersonalExpense(
+          null,
+          { splitterId: splitter._id.toString(), input },
+          context,
+        )) as PersonalExpenseDoc;
+        return {
+          created: true,
+          expense: presentPersonalExpense(expense, currency),
+          url: `${splitterUrl(splitter._id)}?tab=me`,
+        };
+      },
+    ),
+  );
+
+  server.registerTool(
+    'update_personal_expense',
+    {
+      title: 'Update personal expense',
+      description:
+        "Change one of the user's own personal expenses; only the fields given change. When the amount, description or date changes, refuses with updated=false if it would then look like another one, unless allowDuplicate is true.",
+      inputSchema: {
+        expenseId: z.string().describe('Personal expense id, from get_my_spending'),
+        description: z.string().min(1).max(200).optional(),
+        amount: amount().optional(),
+        date: day().optional(),
+        category: category().nullable().optional().describe('null clears it'),
+        note: z.string().max(1000).nullable().optional().describe('null clears it'),
+        allowDuplicate: allowDuplicate(),
+      },
+      annotations: { idempotentHint: true },
+    },
+    tool(
+      async (args: {
+        expenseId: string;
+        description?: string;
+        amount?: string | number;
+        date?: string;
+        category?: string | null;
+        note?: string | null;
+        allowDuplicate?: boolean;
+      }) => {
+        const { expense: existing, splitter } = await findOwnExpense(args.expenseId, context);
+        const currency = splitter.currency;
+        const input = {
+          ...(args.description !== undefined && { description: args.description }),
+          ...(args.amount !== undefined && { amount: toAmount(args.amount, currency) }),
+          ...(args.date !== undefined && { date: args.date }),
+          ...(args.category !== undefined && { category: args.category }),
+          ...(args.note !== undefined && { note: args.note }),
+        };
+        const looksChanged =
+          input.amount !== undefined || input.description !== undefined || input.date !== undefined;
+        if (looksChanged && !args.allowDuplicate) {
+          const found = await findDuplicatePersonalExpenses(
+            splitter,
+            {
+              amount: input.amount ?? existing.amount,
+              description: input.description ?? existing.description,
+              date: parseDay(input.date, 'date') ?? existing.date,
+            },
+            context,
+            existing._id,
+          );
+          if (found.length) {
+            return { updated: false, ...personalDuplicateReport(found, currency) };
+          }
+        }
+        const expense = (await M.updatePersonalExpense(
+          null,
+          { id: args.expenseId, input },
+          context,
+        )) as PersonalExpenseDoc;
+        return {
+          updated: true,
+          expense: presentPersonalExpense(expense, currency),
+          url: `${splitterUrl(splitter._id)}?tab=me`,
+        };
       },
     ),
   );

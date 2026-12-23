@@ -166,6 +166,33 @@ Indexes: `splitterId + deletedAt + date` (the transaction list), `splitterId + c
 
 **Deleting.** `deleteExpense` sets `deletedAt` and `restoreExpense` clears it (the "Undo" after deleting), unless someone in the expense has been removed since. A restore is logged as `create`.
 
+## PersonalExpense
+
+Something a member bought just for themselves on a trip (DAN-135). It is a collection of its own rather than a kind of `Transaction`, so code that reads the group's transactions, balances, settlement or AuditLog can never include it.
+
+| Field                             | Type                 | Notes                                                               |
+| --------------------------------- | -------------------- | ------------------------------------------------------------------- |
+| `splitterId`                      | ObjectId → Splitter  |                                                                     |
+| `memberId`                        | ObjectId → Member    | The name it was added under                                         |
+| `userId`                          | string \| null       | The owner's Clerk user id; null when added without a linked account |
+| `createdByDeviceId`               | string → Device      |                                                                     |
+| `amount`                          | integer, minor units | Greater than 0, in the splitter's currency                          |
+| `description`, `category`, `note` | string               | Same rules as an expense                                            |
+| `date`                            | Date                 |                                                                     |
+| `deletedAt`                       | Date \| null         | Soft delete, for Undo                                               |
+
+Indexes: `splitterId + userId + date`, `splitterId + memberId + createdByDeviceId`.
+
+**Who can see it.** Only the person who added it; roles give no access. Anyone with the join link can pick any name, so the name alone is not proof. Every read and write goes through `ownScope` in [`backend/src/graphql/personalExpenses.ts`](../backend/src/graphql/personalExpenses.ts):
+
+- Signed in to the account the name is linked to: everything that belongs to the account, on any device, AI agent included.
+- Otherwise: only what was added on this device, under the name it uses now, without an account.
+- When the linked account opens the splitter on a device, what that device added under the same name while signed out moves to the account. Entries from other devices do not, since someone else may have added them.
+
+Anyone else's id answers `NOT_FOUND`, as if it did not exist. Changes are not written to the AuditLog, which is the group's history. Personal expenses stay editable on a locked splitter. Removing a member does not check them (that would tell the admin they exist). They do stop the splitter's currency from changing, with the same message as transactions.
+
+**What the trip cost me.** `Splitter.mySpending` adds the caller's personal expenses to their part of the group's expenses, in total and by category. Computed on every read, like balances.
+
 ## Balances and settlement
 
 Computed on every read from the live transactions, never stored.

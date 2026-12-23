@@ -6,6 +6,7 @@ import { SplitterPage } from './pages/SplitterPage';
 import { EditSplitterPage } from './pages/EditSplitterPage';
 import { AddExpensePage } from './pages/AddExpensePage';
 import { EditExpensePage } from './pages/EditExpensePage';
+import { PersonalExpensePage } from './pages/PersonalExpensePage';
 import { EventSplitterPage } from './pages/EventSplitterPage';
 import { JoinPage } from './pages/JoinPage';
 import { SignInPage } from './pages/SignInPage';
@@ -25,6 +26,8 @@ export default function App() {
         <Route path="s/:id/edit" element={<EditSplitterPage />} />
         <Route path="s/:id/expenses/new" element={<AddExpensePage />} />
         <Route path="s/:id/expenses/:expenseId" element={<EditExpensePage />} />
+        <Route path="s/:id/personal/new" element={<PersonalExpensePage />} />
+        <Route path="s/:id/personal/:expenseId" element={<PersonalExpensePage />} />
         <Route path="join/:token" element={<JoinPage />} />
         <Route path="events/:eventId" element={<EventSplitterPage />} />
         <Route path="agents" element={<AiAgentsPage />} />
