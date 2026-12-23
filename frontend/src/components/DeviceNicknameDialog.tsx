@@ -42,7 +42,7 @@ export function DeviceNicknameDialog({ onClose, reason }: Props) {
     >
       <form
         onSubmit={submit}
-        className="flex w-full max-w-md flex-col gap-4 glass-strong rounded-3xl p-5"
+        className="flex w-full max-w-md flex-col gap-4 glass-popup rounded-3xl p-5"
       >
         <div className="flex flex-col gap-1">
           <h2 id="device-nickname-title" className="text-lg font-semibold">

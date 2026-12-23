@@ -127,7 +127,7 @@ export function EditBlockedDialog({ onClose, ...props }: Props & { onClose: () =
       aria-labelledby="edit-blocked-title"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="flex w-full max-w-md flex-col gap-4 glass-strong rounded-3xl p-5">
+      <div className="flex w-full max-w-md flex-col gap-4 glass-popup rounded-3xl p-5">
         <EditBlockedMessage
           {...props}
           close={

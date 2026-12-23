@@ -5,9 +5,10 @@
  * Theme tokens. Same palette as Event Manager (orange primary on violet-tinted neutrals), so the
  * ecosystem apps feel like one family. Light or dark follows the system setting.
  *
- * "Liquid glass" look (2026-11-12): surfaces are translucent, blurred panes floating over a soft
- * colored backdrop, with a bright top edge like light on glass. Text always sits on a pane that is
- * opaque enough to keep the contrast of the old solid colors; see the fallbacks at the bottom.
+ * "Liquid glass" look (2026-11-12): surfaces are translucent panes floating over a soft colored
+ * backdrop, with a bright top edge like light on glass. Only open dialogs, sheets and pickers blur
+ * what is behind them (glass-popup says why). Text always sits on a pane that is opaque enough to
+ * keep the contrast of the old solid colors; see the fallbacks at the bottom.
  */
 @theme inline {
   --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
@@ -128,8 +129,8 @@
 }
 
 /*
- * A pane of glass: translucent fill with a faint sheen at the top, blurred and saturated backdrop,
- * a light edge and a bright top highlight.
+ * A pane of glass: translucent fill with a faint sheen at the top, a light edge and a bright top
+ * highlight. No backdrop blur on purpose, see glass-popup.
  */
 @utility glass {
   background: linear-gradient(180deg, var(--glass-sheen), transparent 45%), var(--glass);
@@ -138,13 +139,33 @@
     inset 0 1px 0 0 var(--glass-highlight),
     0 1px 2px 0 var(--glass-shadow),
     0 8px 28px -6px var(--glass-shadow);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  backdrop-filter: blur(22px) saturate(180%);
 }
 
-/* Brighter, more opaque glass for things on top: dialogs, sheets, menus, bars. */
+/*
+ * Opaque glass for bars that content scrolls under: the phone's top bar, tabs and form footers.
+ * No blur either (see glass-popup), so the glass tint lies on a solid color to hide the text behind.
+ */
 @utility glass-strong {
-  background: linear-gradient(180deg, var(--glass-sheen), transparent 45%), var(--glass-strong);
+  background:
+    linear-gradient(180deg, var(--glass-sheen), transparent 45%),
+    linear-gradient(var(--glass-strong), var(--glass-strong)), var(--background);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 0 var(--glass-highlight),
+    0 2px 6px 0 var(--glass-shadow),
+    0 24px 60px -12px var(--glass-shadow);
+}
+
+/*
+ * An open dialog, sheet or picker: strong glass with real backdrop blur, and a fill opaque enough
+ * that sharp text behind it stays unreadable. This is the only pane with blur. Every blurred pane
+ * is expensive: a hover or scroll anywhere near it makes the browser blur again on each frame, and
+ * stacked ones drop the page far below 60 fps. Same utility as Event Manager (DAN-136).
+ */
+@utility glass-popup {
+  background:
+    linear-gradient(180deg, var(--glass-sheen), transparent 45%),
+    color-mix(in oklch, var(--glass-strong) 35%, var(--background));
   border: 1px solid var(--glass-border);
   box-shadow:
     inset 0 1px 0 0 var(--glass-highlight),
@@ -173,11 +194,9 @@
     0 4px 12px -4px var(--glass-shadow);
 }
 
-/* Blur for the dimmed layer behind a dialog. */
+/* The dimmed layer behind a dialog. No blur: it covers the whole screen (see glass-popup). */
 @utility backdrop-dim {
   background: var(--overlay);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 
 @layer base {
@@ -188,7 +207,7 @@
     @apply font-sans text-foreground antialiased;
     min-height: 100dvh;
     background-color: var(--backdrop-base);
-    /* Soft colored light behind the glass; fixed so panes keep something to blur while scrolling. */
+    /* Soft colored light behind the glass; fixed so it stays put while content scrolls. */
     background-image:
       radial-gradient(42rem 32rem at 8% -6%, var(--backdrop-1), transparent 70%),
       radial-gradient(38rem 34rem at 100% 10%, var(--backdrop-2), transparent 70%),

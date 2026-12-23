@@ -108,7 +108,8 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
           aria-label="Splitter sections"
           className="sticky top-16 z-20 lg:static lg:z-auto"
         >
-          <div className="glass flex rounded-full p-1">
+          {/* On a phone the list scrolls under these tabs, so they need the more opaque glass. */}
+          <div className="glass-strong flex rounded-full p-1 lg:glass">
             {tabs.map((t) => (
               <button
                 key={t.id}
