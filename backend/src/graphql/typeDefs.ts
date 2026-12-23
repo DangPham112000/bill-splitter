@@ -456,7 +456,7 @@ export const typeDefs = `#graphql
     startDate: String
     "YYYY-MM-DD, not before startDate"
     endDate: String
-    "ISO 4217 code, VND when left out. Can be changed until the first amount is entered."
+    "ISO 4217 code, VND when left out. Can be changed only while there are no amounts in the splitter."
     currency: String
     hasInitialFund: Boolean
     "The admin's own display name in this splitter."

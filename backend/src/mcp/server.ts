@@ -450,7 +450,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
           .length(3)
           .optional()
           .describe(
-            'ISO 4217 code such as VND, THB, CNY (default VND). Cannot change once there are expenses',
+            'ISO 4217 code such as VND, THB, CNY (default VND). Can be changed in the app only while there are no expenses',
           ),
         hasInitialFund: z
           .boolean()
