@@ -46,6 +46,17 @@ async function canSeeNames(splitter: SplitterDoc, context: Context) {
 const linkedMember = (splitter: SplitterDoc, clerkId: string) =>
   MemberModel.findOne({ splitterId: splitter._id, userId: clerkId, removedAt: null });
 
+/**
+ * Tie a name to the account that claimed it. Anyone with the join link can claim a name nobody has
+ * linked, so remember when and where: older entries from other devices stay bound to those devices
+ * (see editRight).
+ */
+function linkToAccount(member: MemberDoc, clerkId: string, deviceId: string) {
+  member.userId = clerkId;
+  member.linkedAt = new Date();
+  member.linkedOnDeviceId = deviceId;
+}
+
 async function pickExisting(
   splitter: SplitterDoc,
   memberId: string,
@@ -136,7 +147,7 @@ export const joiningResolvers = {
       const mine = await linkedMember(splitter, clerkId);
       if (mine) throw forbidden(`Your account is already in this splitter as ${mine.displayName}`);
 
-      member.userId = clerkId;
+      linkToAccount(member, clerkId, context.deviceId!);
       await member.save();
       await AuditLogModel.create({
         splitterId: splitter._id,
@@ -183,7 +194,7 @@ export const joiningResolvers = {
         : await createNew(splitter, input.name!, device.deviceId);
 
       if (input.linkAccount && context.clerkId && !member.userId) {
-        member.userId = context.clerkId;
+        linkToAccount(member, context.clerkId, device.deviceId);
         await member.save();
       }
 

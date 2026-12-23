@@ -21,5 +21,10 @@ const deviceLink = new SetContextLink((prevContext) => ({
 
 export const apolloClient = new ApolloClient({
   link: deviceLink.concat(authLink).concat(httpLink),
-  cache: new InMemoryCache(),
+  cache: new InMemoryCache({
+    typePolicies: {
+      // The server always sends the whole list, so a shorter one means something was deleted.
+      Splitter: { fields: { transactions: { merge: false } } },
+    },
+  }),
 });

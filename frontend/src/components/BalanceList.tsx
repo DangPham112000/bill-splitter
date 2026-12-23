@@ -43,6 +43,8 @@ export function BalanceList({
 
   const { data, previousData, loading, error } = useQuery<Data>(SPLITTER_BALANCES, {
     variables: { id: splitterId, roundTo: round ? step : null, viaMemberId: viaId },
+    // Expenses may have changed since this was cached.
+    fetchPolicy: 'cache-and-network',
   });
   // Keep the last result on screen while a changed option reloads.
   const shown = data ?? previousData;

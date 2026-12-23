@@ -168,7 +168,29 @@ export const typeDefs = `#graphql
     createdBy: Member!
     "True when it was added from the device making this request."
     addedOnThisDevice: Boolean!
+    "The device it was added on, as people know it. Its id is never returned."
+    addedOn: DeviceName!
+    "Whether the caller may change or delete it (DAN-47)."
+    canEdit: Boolean!
+    "Why not, when canEdit is false."
+    editBlock: EditBlock
     createdAt: String!
+  }
+
+  type DeviceName {
+    "From the user agent, e.g. iPhone · Safari."
+    label: String!
+    nickname: String
+  }
+
+  "Why the caller cannot change a transaction (DAN-47)."
+  enum EditBlock {
+    "The splitter is locked."
+    locked
+    "Someone else added it, and the caller is not the admin or a treasurer."
+    other_person
+    "The caller's name added it, but on another device."
+    other_device
   }
 
   "One member's totals and net balance (DAN-51). Positive: should receive; negative: should pay."
@@ -467,10 +489,16 @@ export const typeDefs = `#graphql
     addExpense(splitterId: ID!, input: AddExpenseInput!): Transaction!
     """
     Change an expense; only the fields given change (DAN-125). The member who added it may change
-    it from the device it was added on (X-Device-Id); the admin and treasurers may change any.
-    Not on a locked splitter.
+    it from the device it was added on (X-Device-Id), or from any device while signed in to the
+    account their name is linked to (DAN-47). An account that claimed an existing name cannot
+    change what other devices added before that. The admin and treasurers may change any. Not on a
+    locked splitter. FORBIDDEN errors carry the EditBlock in extensions.editBlock.
     """
     updateExpense(id: ID!, input: UpdateExpenseInput!): Transaction!
+    "Delete an expense, with the same rights as updateExpense. restoreExpense undoes it."
+    deleteExpense(id: ID!): Splitter!
+    "Bring back a deleted expense, unless someone in it has been removed since."
+    restoreExpense(id: ID!): Splitter!
     "Create a personal API key for an AI agent or bot to use /mcp (DAN-125). Needs sign-in."
     createApiKey(name: String!): CreatedApiKey!
     "Revoke one of the signed-in user's API keys. False when it was not found."
@@ -479,7 +507,8 @@ export const typeDefs = `#graphql
     Join through the link without signing in (DAN-41): pick your name or add a new one. The
     choice is kept for this device (send X-Device-Id), which can then open the splitter as that
     member. Picking a name used on another device is allowed: it is the same person on a new
-    phone, though entries made on the other device stay editable only there (DAN-47).
+    phone, though entries made on the other device stay editable only there (DAN-47), even if
+    the name is then linked to an account.
     """
     joinSplitter(token: String!, input: JoinSplitterInput!): Splitter!
     """
