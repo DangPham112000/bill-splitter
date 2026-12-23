@@ -6,3 +6,4 @@ export * from './transaction.js';
 export * from './auditLog.js';
 export * from './memberDevice.js';
 export * from './apiKey.js';
+export * from './personalExpense.js';

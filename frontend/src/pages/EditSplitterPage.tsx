@@ -74,7 +74,7 @@ export function EditSplitterPage() {
         initial={initial}
         optionsForm="edit"
         startOptionsOpen={hasOptionalValues(initial)}
-        currencyHint="Can be changed until the first transaction is added."
+        currencyHint="Can be changed until the first amount is entered."
         submitLabel="Save"
         submitting={saving}
         error={error}

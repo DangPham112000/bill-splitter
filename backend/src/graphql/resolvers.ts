@@ -5,6 +5,7 @@ import { splitterResolvers } from './splitters.js';
 import { deviceResolvers } from './devices.js';
 import { memberResolvers } from './members.js';
 import { transactionResolvers } from './transactions.js';
+import { personalExpenseResolvers } from './personalExpenses.js';
 import { joiningResolvers } from './joining.js';
 import { apiKeyResolvers } from './apiKeys.js';
 
@@ -32,11 +33,17 @@ export const resolvers = {
     ...deviceResolvers.Mutation,
     ...memberResolvers.Mutation,
     ...transactionResolvers.Mutation,
+    ...personalExpenseResolvers.Mutation,
     ...joiningResolvers.Mutation,
     ...apiKeyResolvers.Mutation,
   },
-  Splitter: { ...splitterResolvers.Splitter, ...transactionResolvers.Splitter },
+  Splitter: {
+    ...splitterResolvers.Splitter,
+    ...transactionResolvers.Splitter,
+    ...personalExpenseResolvers.Splitter,
+  },
   Transaction: transactionResolvers.Transaction,
+  PersonalExpense: personalExpenseResolvers.PersonalExpense,
   Member: splitterResolvers.Member,
   EventManagerEvent: splitterResolvers.EventManagerEvent,
   InvitePreview: joiningResolvers.InvitePreview,

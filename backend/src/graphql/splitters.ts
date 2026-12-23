@@ -16,6 +16,7 @@ import {
 import {
   DEFAULT_CURRENCY,
   MemberModel,
+  PersonalExpenseModel,
   SplitterModel,
   TransactionModel,
   isCurrencyCode,
@@ -419,9 +420,11 @@ export const splitterResolvers = {
         // Amounts are stored in the currency's minor unit, so switching would change their value.
         if (
           currency !== splitter.currency &&
-          (await TransactionModel.exists({ splitterId: splitter._id }))
+          ((await TransactionModel.exists({ splitterId: splitter._id })) ||
+            (await PersonalExpenseModel.exists({ splitterId: splitter._id })))
         ) {
-          throw badInput('The currency cannot change once the splitter has transactions');
+          // One message for both, so it does not say that someone has personal expenses.
+          throw badInput('The currency cannot change once amounts have been entered');
         }
         splitter.currency = currency;
       }

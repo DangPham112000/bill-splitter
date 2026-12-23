@@ -117,6 +117,48 @@ export const typeDefs = `#graphql
     payment through that member, e.g. the treasurer.
     """
     settlement(roundTo: Float, viaMemberId: ID): Settlement!
+    """
+    What this splitter cost the caller, including what they spent just for themselves
+    (DAN-135). Only ever the caller's own: nobody else can read it, not even the admin. Null if
+    they have not joined.
+    """
+    mySpending: MySpending
+  }
+
+  type MySpending {
+    "personal + groupShare."
+    total: Float!
+    "The caller's personal expenses."
+    personal: Float!
+    "The caller's part of the group's expenses, whoever paid."
+    groupShare: Float!
+    "Largest first."
+    byCategory: [CategorySpending!]!
+    "The caller's personal expenses, newest first."
+    expenses: [PersonalExpense!]!
+  }
+
+  type CategorySpending {
+    "Null for expenses without a category."
+    category: String
+    personal: Float!
+    groupShare: Float!
+  }
+
+  """
+  Something a member bought for themselves. Private to them, and never part of the group's
+  transactions, balances or settlement. It belongs to their account, or, when their name was picked
+  without signing in, to the device it was added on.
+  """
+  type PersonalExpense {
+    id: ID!
+    "In the splitter currency's minor unit."
+    amount: Float!
+    description: String!
+    category: String
+    note: String
+    "YYYY-MM-DD"
+    date: String!
   }
 
   enum TransactionType {
@@ -289,6 +331,25 @@ export const typeDefs = `#graphql
     split: SplitInput
   }
 
+  "Same rules and units as AddExpenseInput, with nobody to split with."
+  input AddPersonalExpenseInput {
+    amount: Float!
+    description: String!
+    "YYYY-MM-DD; today in Vietnam when left out."
+    date: String
+    category: String
+    note: String
+  }
+
+  "Fields left out keep their value; null clears category and note."
+  input UpdatePersonalExpenseInput {
+    amount: Float
+    description: String
+    date: String
+    category: String
+    note: String
+  }
+
   "A personal API key for /mcp (DAN-125). The key itself is shown only once, when created."
   type ApiKey {
     id: ID!
@@ -395,7 +456,7 @@ export const typeDefs = `#graphql
     startDate: String
     "YYYY-MM-DD, not before startDate"
     endDate: String
-    "ISO 4217 code, VND when left out. Can be changed until the first transaction."
+    "ISO 4217 code, VND when left out. Can be changed until the first amount is entered."
     currency: String
     hasInitialFund: Boolean
     "The admin's own display name in this splitter."
@@ -499,6 +560,16 @@ export const typeDefs = `#graphql
     deleteExpense(id: ID!): Splitter!
     "Bring back a deleted expense, unless someone in it has been removed since."
     restoreExpense(id: ID!): Splitter!
+    """
+    Add something the caller bought just for themselves (DAN-135). Only they can see it. Send
+    X-Device-Id. Allowed on a locked splitter, as it does not change the group's money.
+    """
+    addPersonalExpense(splitterId: ID!, input: AddPersonalExpenseInput!): PersonalExpense!
+    "Change one of the caller's own personal expenses. NOT_FOUND for anyone else's."
+    updatePersonalExpense(id: ID!, input: UpdatePersonalExpenseInput!): PersonalExpense!
+    "Delete one of the caller's own personal expenses. restorePersonalExpense undoes it."
+    deletePersonalExpense(id: ID!): Splitter!
+    restorePersonalExpense(id: ID!): Splitter!
     "Create a personal API key for an AI agent or bot to use /mcp (DAN-125). Needs sign-in."
     createApiKey(name: String!): CreatedApiKey!
     "Revoke one of the signed-in user's API keys. False when it was not found."

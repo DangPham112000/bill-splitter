@@ -10,6 +10,7 @@ import {
   type SplitMethod,
 } from '@bill-splitter/shared';
 import AmountInput from './AmountInput';
+import { CategoryPicker } from './CategoryPicker';
 import { DisabledReason } from './DisabledReason';
 import { MoreOptionsToggle, type DefaultItem } from './MoreOptions';
 import { Field } from './SplitterForm';
@@ -281,28 +282,7 @@ export function ExpenseForm({
 
       {options.open && (
         <>
-          <div
-            id="expense-category"
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Category"
-          >
-            {EXPENSE_CATEGORIES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={category === c.id}
-                onClick={() => setCategory(category === c.id ? null : c.id)}
-                className={`rounded-full border px-3 py-1.5 text-sm transition-colors ${
-                  category === c.id
-                    ? 'border-primary bg-primary-soft text-primary-soft-foreground'
-                    : 'border-input bg-card hover:bg-muted'
-                }`}
-              >
-                {c.emoji} {c.label}
-              </button>
-            ))}
-          </div>
+          <CategoryPicker id="expense-category" value={category} onChange={setCategory} />
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Paid by">
