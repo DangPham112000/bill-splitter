@@ -28,8 +28,8 @@ const splitterSchema = new Schema(
     hasInitialFund: { type: Boolean, default: false },
     // "locked" freezes transactions once the group has settled up.
     status: { type: String, enum: SPLITTER_STATUSES, default: 'open' },
-    // The event in another ecosystem app this splitter was created from (DAN-96). Only a
-    // reference: the event's details were copied once, at creation, and are not kept in sync.
+    // The event in another ecosystem app this splitter is for (DAN-96). Only a reference: the
+    // event's details may be copied once, at creation, and are not kept in sync.
     linkedEvent: {
       type: new Schema(
         {
@@ -40,6 +40,10 @@ const splitterSchema = new Schema(
       ),
       default: undefined,
     },
+    // An Event Manager event an AI agent linked this splitter to. MCP requests carry no session
+    // token, so the event could not be checked; it becomes linkedEvent when someone taking part
+    // opens it through "Split costs" and the admin turns out to take part too.
+    requestedEventId: { type: String },
     // Clerk user id of the signed-in creator (shared Clerk app; there is no User collection).
     adminUserId: { type: String, required: true },
   },
@@ -61,6 +65,8 @@ splitterSchema.index(
   { 'linkedEvent.app': 1, 'linkedEvent.id': 1 },
   { unique: true, partialFilterExpression: { 'linkedEvent.id': { $exists: true } } },
 );
+
+splitterSchema.index({ requestedEventId: 1 }, { sparse: true });
 
 export type Splitter = InferSchemaType<typeof splitterSchema>;
 export const SplitterModel = model('Splitter', splitterSchema);

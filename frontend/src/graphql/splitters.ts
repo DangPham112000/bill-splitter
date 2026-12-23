@@ -224,6 +224,25 @@ export const SPLITTER_FOR_EVENT = gql`
   ${SPLITTER_FIELDS}
 `;
 
+/** The user's own unlinked splitters that look like this event's; empty when it has one. */
+export const SPLITTERS_TO_LINK = gql`
+  query SplittersToLink($eventManagerEventId: ID!, $timeZone: String) {
+    splittersToLink(eventManagerEventId: $eventManagerEventId, timeZone: $timeZone) {
+      ...SplitterFields
+    }
+  }
+  ${SPLITTER_FIELDS}
+`;
+
+export const LINK_SPLITTER_TO_EVENT = gql`
+  mutation LinkSplitterToEvent($id: ID!, $eventManagerEventId: ID) {
+    linkSplitterToEvent(id: $id, eventManagerEventId: $eventManagerEventId) {
+      ...SplitterFields
+    }
+  }
+  ${SPLITTER_FIELDS}
+`;
+
 export const EVENT_MANAGER_EVENTS = gql`
   query EventManagerEvents {
     eventManagerEvents {

@@ -182,8 +182,61 @@ async function insertSplitter(
   return splitter;
 }
 
+/** The event a splitter is for, also while an agent's link still waits to be confirmed. */
+export const linkedEventId = (splitter: SplitterDoc): string | null =>
+  splitter.linkedEvent?.id ?? splitter.requestedEventId ?? null;
+
 const splitterOfEvent = (eventId: string) =>
   SplitterModel.findOne({ 'linkedEvent.app': 'event-manager', 'linkedEvent.id': eventId });
+
+/**
+ * The event's splitter: the linked one, or else one an agent asked to link (requestedEventId).
+ * Such a request counts only if its admin takes part in the event, so nobody can take over the
+ * splitter of a stranger's event by knowing its id.
+ */
+async function findEventSplitter(
+  event: EventManagerEvent,
+  clerkId: string,
+): Promise<SplitterDoc | null> {
+  const linked = await splitterOfEvent(event.id);
+  if (linked) return linked;
+  const people = [clerkId, ...event.attendees.map((a) => a.user.id)];
+  return SplitterModel.findOne({
+    requestedEventId: event.id,
+    adminUserId: { $in: people },
+  }).sort({ createdAt: 1 });
+}
+
+const alreadyHasSplitter = (name: string) => badInput(`This event already has a splitter: ${name}`);
+
+/** Link a splitter to an event the caller was checked to see. One splitter per event. */
+async function linkEvent(splitter: SplitterDoc, eventId: string): Promise<SplitterDoc> {
+  splitter.linkedEvent = { app: 'event-manager', id: eventId };
+  splitter.requestedEventId = undefined;
+  try {
+    await splitter.save();
+  } catch (error) {
+    if (!isDuplicateKey(error)) throw error;
+    throw alreadyHasSplitter((await splitterOfEvent(eventId))?.name ?? 'another one');
+  }
+  return splitter;
+}
+
+const EVENT_ID = /^[0-9a-f]{24}$/i;
+
+/**
+ * Check an event id from an agent, whose requests have no session token to read the event with.
+ * Refuses an event that already has a splitter, as far as this user may know about it.
+ */
+async function checkRequestedEvent(eventId: string, clerkId: string, context: Context, self = '') {
+  if (!EVENT_ID.test(eventId)) throw badInput('That is not an Event Manager event id');
+  const existing =
+    (await splitterOfEvent(eventId)) ??
+    (await SplitterModel.findOne({ requestedEventId: eventId, adminUserId: clerkId }));
+  if (!existing || existing._id.toString() === self) return;
+  if (await canRead(existing, context)) throw alreadyHasSplitter(existing.name);
+  throw badInput('This event already has a splitter, and the user is not in it yet');
+}
 
 /** The event's splitter, if this user is in it; otherwise say who can add them. */
 async function openExisting(splitter: SplitterDoc, context: Context): Promise<SplitterDoc> {
@@ -270,6 +323,29 @@ export const splitterResolvers = {
     eventManagerEvents: (_parent: unknown, _args: unknown, context: Context) =>
       listEvents(requireSessionToken(context)),
 
+    // Asked before "Split costs" creates a splitter, so one made by hand or by an agent is reused.
+    splittersToLink: async (
+      _parent: unknown,
+      { eventManagerEventId, timeZone }: { eventManagerEventId: string; timeZone?: string | null },
+      context: Context,
+    ) => {
+      const clerkId = requireClerkId(context);
+      const event = await getEvent(requireSessionToken(context), eventManagerEventId);
+      if (!event || (await findEventSplitter(event, clerkId))) return [];
+      const days = daysFromEvent(event.startTime, event.endTime, dayInZone(timeZone));
+      const unlinked = await SplitterModel.find({
+        adminUserId: clerkId,
+        linkedEvent: { $exists: false },
+        requestedEventId: { $exists: false },
+      }).sort({ createdAt: -1 });
+      return unlinked.filter((splitter) => {
+        if (normalizeName(splitter.name) === normalizeName(event.title)) return true;
+        const start = formatDay(splitter.startDate ?? splitter.endDate);
+        const end = formatDay(splitter.endDate ?? splitter.startDate);
+        return Boolean(start && end && start <= days.endDate && end >= days.startDate);
+      });
+    },
+
     // Public: holding the link is the permission. Shows only what the link preview shows.
     invite: async (_parent: unknown, { token }: { token: string }, context: Context) => {
       const splitter = await findByInviteToken(token);
@@ -304,12 +380,19 @@ export const splitterResolvers = {
       const memberNames = (input.memberNames ?? []).map(cleanName).filter(Boolean);
 
       // Read the event live with the user's own token, so Event Manager checks they can see it.
-      const event = input.eventManagerEventId
-        ? await getEvent(requireSessionToken(context), input.eventManagerEventId)
-        : null;
-      if (input.eventManagerEventId && !event) throw badInput('That event was not found');
-      const existing = event ? await splitterOfEvent(event.id) : null;
-      if (existing) throw badInput(`This event already has a splitter: ${existing.name}`);
+      // An agent has no such token: its link waits in requestedEventId.
+      const requestedEventId =
+        input.eventManagerEventId && !context.sessionToken ? input.eventManagerEventId : undefined;
+      if (requestedEventId) await checkRequestedEvent(requestedEventId, clerkId, context);
+      const event =
+        input.eventManagerEventId && !requestedEventId
+          ? await getEvent(requireSessionToken(context), input.eventManagerEventId)
+          : null;
+      if (input.eventManagerEventId && !requestedEventId && !event) {
+        throw badInput('That event was not found');
+      }
+      const existing = event ? await findEventSplitter(event, clerkId) : null;
+      if (existing) throw alreadyHasSplitter(existing.name);
       const linkedMembers = checkLinkedMembers(input.linkedMembers ?? [], event, clerkId);
 
       if (memberNames.length + linkedMembers.length > MAX_STARTING_MEMBERS) {
@@ -336,6 +419,7 @@ export const splitterResolvers = {
           hasInitialFund: input.hasInitialFund ?? false,
           adminUserId: clerkId,
           linkedEvent: event ? { app: 'event-manager', id: event.id } : undefined,
+          requestedEventId,
         },
         adminName,
         [...linkedMembers, ...memberNames.map((displayName) => ({ displayName }))],
@@ -356,8 +440,11 @@ export const splitterResolvers = {
         });
       }
 
-      const existing = await splitterOfEvent(event.id);
-      if (existing) return openExisting(existing, context);
+      const existing = await findEventSplitter(event, clerkId);
+      if (existing) {
+        if (existing.requestedEventId === event.id) await linkEvent(existing, event.id);
+        return openExisting(existing, context);
+      }
 
       // Everyone who joined the event, linked to their account; "interested" people stay out.
       const me = event.attendees.find((a) => a.user.id === clerkId);
@@ -398,6 +485,37 @@ export const splitterResolvers = {
         if (created) return openExisting(created, context);
         throw error;
       }
+    },
+
+    linkSplitterToEvent: async (
+      _parent: unknown,
+      { id, eventManagerEventId }: { id: string; eventManagerEventId?: string | null },
+      context: Context,
+    ) => {
+      const clerkId = requireClerkId(context);
+      const splitter = await findAdministered(id, context);
+
+      if (!eventManagerEventId) {
+        splitter.linkedEvent = undefined;
+        splitter.requestedEventId = undefined;
+        await splitter.save();
+        return splitter;
+      }
+      if (splitter.linkedEvent?.id === eventManagerEventId) return splitter;
+
+      if (!context.sessionToken) {
+        await checkRequestedEvent(eventManagerEventId, clerkId, context, id);
+        splitter.linkedEvent = undefined;
+        splitter.requestedEventId = eventManagerEventId;
+        await splitter.save();
+        return splitter;
+      }
+
+      const event = await getEvent(context.sessionToken, eventManagerEventId);
+      if (!event) throw badInput('That event was not found');
+      const existing = await findEventSplitter(event, clerkId);
+      if (existing && !existing._id.equals(splitter._id)) throw alreadyHasSplitter(existing.name);
+      return linkEvent(splitter, event.id);
     },
 
     updateSplitter: async (
@@ -457,10 +575,10 @@ export const splitterResolvers = {
     startDate: (splitter: SplitterDoc) => formatDay(splitter.startDate),
     endDate: (splitter: SplitterDoc) => formatDay(splitter.endDate),
     createdAt: (splitter: SplitterDoc) => splitter.createdAt.toISOString(),
-    linkedEvent: (splitter: SplitterDoc) =>
-      splitter.linkedEvent
-        ? { ...splitter.linkedEvent, url: eventUrl(splitter.linkedEvent.id) }
-        : null,
+    linkedEvent: (splitter: SplitterDoc) => {
+      const id = linkedEventId(splitter);
+      return id ? { app: 'event-manager', id, url: eventUrl(id) } : null;
+    },
     isAdmin: (splitter: SplitterDoc, _args: unknown, context: Context) =>
       splitter.adminUserId === context.clerkId,
     myRole: (splitter: SplitterDoc, _args: unknown, context: Context) => roleOf(splitter, context),

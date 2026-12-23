@@ -35,13 +35,18 @@ A trip, party or project that people join.
 | `hasInitialFund`       | boolean                                   | Whether the group pools money up front           |
 | `status`               | `open` \| `locked`                        | Locked splitters accept no new transactions      |
 | `adminUserId`          | string                                    | Clerk user id of the signed-in creator           |
-| `linkedEvent`          | `{ app, id }`                             | Event Manager event it was created from (DAN-96) |
+| `linkedEvent`          | `{ app, id }`                             | Event Manager event it is for (DAN-96)           |
+| `requestedEventId`     | string                                    | Event an AI agent linked it to, not yet checked  |
 
 Indexes: `inviteToken` (unique), `adminUserId + createdAt`, `linkedEvent.app + linkedEvent.id` (unique: one splitter per event).
 
 The join link is `/join/<inviteToken>` (DAN-36). The token is 128 random bits in base64url (22 characters). `regenerateInviteToken` replaces it, so old links stop working at once; `setJoiningEnabled` turns the link off without changing it. `invite(token)` is public and returns only what the link preview shows (name, type, emoji, dates, currency, member count), plus the splitter id when the caller can already open it.
 
 `linkedEvent` is only a reference (`app` is `event-manager`). The event's title, description, dates and attendees are copied into the form once, when the splitter is created, and are not kept in sync. Event Manager's "Split costs" button opens `/events/:eventId`, which calls `splitterForEvent`: it returns the event's splitter, or creates it with the caller as admin and everyone who JOINED the event as linked members. Attendees the admin keeps (when creating from the form) become members with `userId` set to their Clerk id; the backend checks each one is an attendee of the event, read live from Event Manager with the admin's own session token.
+
+A splitter made without picking an event can be linked later with `linkSplitterToEvent` (admin only; null unlinks), from the edit page or from "Split costs": before creating a splitter, `/events/:eventId` asks `splittersToLink` for the caller's own unlinked splitters with the same name or overlapping days, and offers them. Linking never changes members or details.
+
+MCP requests have no session token to read the event with, so `create_splitter` (`eventId`) and `link_splitter_to_event` store `requestedEventId` instead. The API shows it as `linkedEvent`. The first "Split costs" click turns it into `linkedEvent`, provided the splitter's admin takes part in that event, so knowing an event's id is not enough to take its splitter.
 
 ## Member
 
