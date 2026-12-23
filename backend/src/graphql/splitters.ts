@@ -569,20 +569,32 @@ export const splitterResolvers = {
       if ('startDate' in input) splitter.startDate = parseDay(input.startDate, 'startDate');
       if ('endDate' in input) splitter.endDate = parseDay(input.endDate, 'endDate');
 
+      let currencyChanged = false;
       if (input.currency != null) {
         const currency = parseCurrency(input.currency);
+        currencyChanged = currency !== splitter.currency;
         // Amounts are stored in the currency's minor unit, so switching would change their value.
+        const live = { splitterId: splitter._id, deletedAt: null };
         if (
-          currency !== splitter.currency &&
-          ((await TransactionModel.exists({ splitterId: splitter._id })) ||
-            (await PersonalExpenseModel.exists({ splitterId: splitter._id })))
+          currencyChanged &&
+          ((await TransactionModel.exists(live)) || (await PersonalExpenseModel.exists(live)))
         ) {
           // One message for both, so it does not say that someone has personal expenses.
-          throw badInput('The currency cannot change once amounts have been entered');
+          throw badInput('The currency cannot change while the splitter has amounts in it');
         }
         splitter.currency = currency;
       }
 
+      if (currencyChanged) {
+        await saveOrBadInput(() => splitter.validate());
+        // Deleted expenses are only kept for Undo, which would bring them back in the wrong
+        // currency. The audit log still has the group's.
+        const deleted = { splitterId: splitter._id, deletedAt: { $ne: null } };
+        await Promise.all([
+          TransactionModel.deleteMany(deleted),
+          PersonalExpenseModel.deleteMany(deleted),
+        ]);
+      }
       await saveOrBadInput(() => splitter.save());
       return splitter;
     },
