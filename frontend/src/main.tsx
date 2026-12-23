@@ -5,9 +5,12 @@ import { BrowserRouter } from 'react-router';
 import { apolloClient } from './lib/apolloClient';
 import { DeviceProvider } from './components/DeviceProvider';
 import { ClerkWithRouter } from './components/ClerkWithRouter';
+import { lockPageBounce } from './lib/lockPageBounce';
 import { authEnabled } from './lib/auth';
 import App from './App';
 import './index.css';
+
+lockPageBounce();
 
 const app = (
   <ApolloProvider client={apolloClient}>
