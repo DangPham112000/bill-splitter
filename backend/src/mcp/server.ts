@@ -12,10 +12,17 @@ import {
 } from '@bill-splitter/shared';
 import type { Context } from '../auth.js';
 import { findUser } from '../coreUsers.js';
+import { eventUrl } from '../eventManager.js';
 import { roleOf } from '../permissions.js';
 import { DeviceModel, SplitterModel, TransactionModel } from '../models/index.js';
 import { resolvers } from '../graphql/resolvers.js';
-import { activeMembers, countMembers, formatDay, parseDay } from '../graphql/splitters.js';
+import {
+  activeMembers,
+  countMembers,
+  formatDay,
+  linkedEventId,
+  parseDay,
+} from '../graphql/splitters.js';
 import {
   editRight,
   findDuplicateExpenses,
@@ -79,6 +86,10 @@ const tool =
 // Factories, not shared instances: reusing one zod schema makes the generated JSON Schema point
 // at it with "$ref", which some clients (Gemini) cannot resolve (same note as Event Manager).
 const splitterId = () => z.string().describe('Splitter id, from list_splitters');
+const eventId = () =>
+  z
+    .string()
+    .describe("Event Manager event id, from Event Manager's own tools (list_events, create_event)");
 const day = () =>
   z
     .string()
@@ -171,6 +182,7 @@ async function presentSplitterSummary(splitter: SplitterDoc, context: Context) {
     roleOf(splitter, context),
     countMembers(splitter._id),
   ]);
+  const event = linkedEventId(splitter);
   return {
     id: splitter._id.toString(),
     name: splitter.name,
@@ -183,6 +195,7 @@ async function presentSplitterSummary(splitter: SplitterDoc, context: Context) {
     myRole: role ?? 'member',
     memberCount,
     url: splitterUrl(splitter._id),
+    ...(event && { event: { id: event, url: eventUrl(event) } }),
   };
 }
 
@@ -325,6 +338,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         'add_expense uses the same defaults as the app form: paid by the user, split equally between every member, today, the splitter currency. Ask only for what the user did not say.',
         'add_expense and update_expense refuse with created/updated=false when a similar expense already exists; show the duplicates to the user and retry with allowDuplicate=true only if they say it is a different expense. check_duplicate_expense checks without saving.',
         "Personal expenses are what the user bought just for themselves on the trip (souvenirs, own shopping). Only the user can see them; they are not split and change nobody's balance. Use add_personal_expense for those and add_expense for anything shared; ask when it is unclear. get_my_spending answers what the trip cost the user.",
+        'A splitter can belong to one Event Manager event, and an event has one splitter: the event\'s "Split costs" button opens it. When a splitter is for an event in the user\'s calendar, pass eventId to create_splitter, or use link_splitter_to_event for an existing one.',
         'Nothing can be deleted from here: deleting an expense or removing a member is done in the app.',
       ].join('\n'),
     },
@@ -442,6 +456,12 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
           .boolean()
           .optional()
           .describe('Whether people chip in to a shared fund first (default false)'),
+        eventId: z
+          .string()
+          .optional()
+          .describe(
+            "The Event Manager event this splitter is for (id from Event Manager's tools). Always pass it when there is one, so the event's Split costs button opens this splitter",
+          ),
       },
     },
     tool(
@@ -456,11 +476,13 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         endDate?: string;
         currency?: string;
         hasInitialFund?: boolean;
+        eventId?: string;
       }) => {
+        const { eventId: eventManagerEventId, ...fields } = input;
         const adminName = input.adminName ?? user?.name ?? user?.email?.split('@')[0] ?? 'Me';
         const splitter = (await M.createSplitter(
           null,
-          { input: { ...input, adminName } },
+          { input: { ...fields, adminName, eventManagerEventId } },
           context,
         )) as SplitterDoc;
         return {
@@ -471,6 +493,25 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         };
       },
     ),
+  );
+
+  server.registerTool(
+    'link_splitter_to_event',
+    {
+      title: 'Link splitter to event',
+      description:
+        "Link an existing splitter to an Event Manager event, so the event's Split costs button opens it instead of creating another. Replaces the splitter's current event. Admin only. Members and details do not change.",
+      inputSchema: { splitterId: splitterId(), eventId: eventId() },
+      annotations: { idempotentHint: true },
+    },
+    tool(async ({ splitterId, eventId }: { splitterId: string; eventId: string }) => {
+      const splitter = (await M.linkSplitterToEvent(
+        null,
+        { id: splitterId, eventManagerEventId: eventId },
+        context,
+      )) as SplitterDoc;
+      return { linked: true, splitter: await presentSplitterSummary(splitter, context) };
+    }),
   );
 
   server.registerTool(

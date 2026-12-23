@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { GET_SPLITTER, UPDATE_SPLITTER, type Splitter } from '../graphql/splitters';
+import {
+  EVENT_MANAGER_EVENTS,
+  GET_SPLITTER,
+  LINK_SPLITTER_TO_EVENT,
+  UPDATE_SPLITTER,
+  type EventManagerEvent,
+  type Splitter,
+} from '../graphql/splitters';
+import { EventPicker } from '../components/EventPicker';
 import { SplitterForm } from '../components/SplitterForm';
 import { hasOptionalValues, type SplitterFormValues } from '../lib/splitterForm';
 import { SignInPrompt } from '../components/SignInPrompt';
@@ -18,7 +26,13 @@ export function EditSplitterPage() {
     variables: { id },
     skip: !isSignedIn,
   });
+  const events = useQuery<{ eventManagerEvents: EventManagerEvent[] }>(EVENT_MANAGER_EVENTS, {
+    skip: !isSignedIn,
+  });
+  // null until another event is picked; '' unlinks.
+  const [pickedEventId, setPickedEventId] = useState<string | null>(null);
   const [updateSplitter, { loading: saving }] = useMutation(UPDATE_SPLITTER);
+  const [linkToEvent, { loading: linking }] = useMutation(LINK_SPLITTER_TO_EVENT);
 
   if (!isLoaded || loading) return <Loading />;
   if (!isSignedIn) return <SignInPrompt message="Sign in to edit this splitter." />;
@@ -26,6 +40,9 @@ export function EditSplitterPage() {
   if (!splitter?.isAdmin) {
     return <p className="pt-6 text-muted-foreground">Only the admin can edit this splitter.</p>;
   }
+
+  const linkedEventId = splitter.linkedEvent?.id ?? '';
+  const eventId = pickedEventId ?? linkedEventId;
 
   const initial: SplitterFormValues = {
     name: splitter.name,
@@ -41,6 +58,11 @@ export function EditSplitterPage() {
   const submit = async (values: SplitterFormValues) => {
     setError(null);
     try {
+      if (eventId !== linkedEventId) {
+        await linkToEvent({
+          variables: { id: splitter.id, eventManagerEventId: eventId || null },
+        });
+      }
       await updateSplitter({
         variables: {
           id: splitter.id,
@@ -70,13 +92,21 @@ export function EditSplitterPage() {
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">Edit splitter</h1>
       </div>
+      <EventPicker
+        mode="link"
+        events={events.data?.eventManagerEvents}
+        loading={events.loading}
+        failed={Boolean(events.error)}
+        value={eventId}
+        onChange={setPickedEventId}
+      />
       <SplitterForm
         initial={initial}
         optionsForm="edit"
         startOptionsOpen={hasOptionalValues(initial)}
         currencyHint="Can be changed until the first amount is entered."
         submitLabel="Save"
-        submitting={saving}
+        submitting={saving || linking}
         error={error}
         onSubmit={submit}
       />

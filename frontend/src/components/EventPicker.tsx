@@ -20,6 +20,28 @@ type Props = {
   failed: boolean;
   value: string;
   onChange: (eventId: string) => void;
+  /** "create" fills a new splitter in from the event; "link" only connects an existing one. */
+  mode?: 'create' | 'link';
+};
+
+const TEXT = {
+  create: {
+    heading: 'Start from an event',
+    hint: 'Fills in the name, dates, description and people from the event.',
+    failed: 'Event Manager cannot be reached right now. You can still fill the form in.',
+    selected: 'The details and people below come from this event. You can still change them.',
+    none: 'Fill the form in yourself',
+    clear: "Don't use an event",
+  },
+  link: {
+    heading: 'Linked event',
+    hint: "The event's Split costs button will open this splitter.",
+    failed: 'Event Manager cannot be reached right now. You can still save the rest.',
+    selected:
+      "The event's Split costs button opens this splitter. Linking does not change its details or members.",
+    none: 'Not linked to Event Manager',
+    clear: 'Unlink the event',
+  },
 };
 
 /** One row of the list: "no event" or an event, with the section it is shown under. */
@@ -39,7 +61,8 @@ const matches = (event: EventManagerEvent, query: string) =>
  * Picks an Event Manager event to start a splitter from. A searchable list with upcoming events
  * (soonest first) above past ones (latest first): a popover on desktop, a bottom sheet on a phone.
  */
-export function EventPicker({ events, loading, failed, value, onChange }: Props) {
+export function EventPicker({ events, loading, failed, value, onChange, mode = 'create' }: Props) {
+  const text = TEXT[mode];
   const isDesktop = useIsDesktop();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -127,10 +150,9 @@ export function EventPicker({ events, loading, failed, value, onChange }: Props)
     }
   };
 
-  let hint = 'Fills in the name, dates, description and people from the event.';
+  let hint = text.hint;
   if (loading) hint = 'Loading your events…';
-  else if (failed)
-    hint = 'Event Manager cannot be reached right now. You can still fill the form in.';
+  else if (failed) hint = text.failed;
   else if (!events?.length) hint = 'You have no events in Event Manager yet.';
 
   const panel = (
@@ -221,6 +243,7 @@ export function EventPicker({ events, loading, failed, value, onChange }: Props)
               now={now}
               selected={option.key === (value || 'none')}
               active={index === active}
+              noneHint={text.none}
               onHover={() => setActive(index)}
               onPick={() => pick(option)}
             />
@@ -234,7 +257,7 @@ export function EventPicker({ events, loading, failed, value, onChange }: Props)
     <section className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2 px-1">
         <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Start from an event <span className="font-normal normal-case">(optional)</span>
+          {text.heading} <span className="font-normal normal-case">(optional)</span>
         </h2>
       </div>
       <div className="relative">
@@ -292,8 +315,8 @@ export function EventPicker({ events, loading, failed, value, onChange }: Props)
           <button
             type="button"
             onClick={() => onChange('')}
-            aria-label="Don't use an event"
-            title="Don't use an event"
+            aria-label={text.clear}
+            title={text.clear}
             className="absolute top-1/2 right-2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
           >
             <Icon name="close" className="h-4 w-4" />
@@ -307,11 +330,7 @@ export function EventPicker({ events, loading, failed, value, onChange }: Props)
           </>
         )}
       </div>
-      {selected && (
-        <p className="px-1 text-xs text-muted-foreground">
-          The details and people below come from this event. You can still change them.
-        </p>
-      )}
+      {selected && <p className="px-1 text-xs text-muted-foreground">{text.selected}</p>}
       {open &&
         !isDesktop &&
         createPortal(
@@ -333,6 +352,7 @@ function PickerRow({
   now,
   selected,
   active,
+  noneHint,
   onHover,
   onPick,
 }: {
@@ -343,6 +363,7 @@ function PickerRow({
   now: number;
   selected: boolean;
   active: boolean;
+  noneHint: string;
   onHover: () => void;
   onPick: () => void;
 }) {
@@ -393,7 +414,7 @@ function PickerRow({
             </Tile>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">No event</span>
-              <span className="block text-sm text-muted-foreground">Fill the form in yourself</span>
+              <span className="block text-sm text-muted-foreground">{noneHint}</span>
             </span>
           </>
         )}

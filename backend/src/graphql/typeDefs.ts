@@ -494,6 +494,12 @@ export const typeDefs = `#graphql
     splitter(id: ID!): Splitter
     "The signed-in user's Event Manager events, newest first, to create a splitter from."
     eventManagerEvents: [EventManagerEvent!]!
+    """
+    The caller's own splitters that look like this event's (same name or overlapping days) but are
+    not linked to any event, so "Split costs" can offer them before creating another. Empty when
+    the event already has a splitter.
+    """
+    splittersToLink(eventManagerEventId: ID!, timeZone: String): [Splitter!]!
     "The splitter behind a join link. Null when the token is unknown, e.g. after the link was regenerated."
     invite(token: String!): InvitePreview
     "The device sending the X-Device-Id header, or null if it is not registered."
@@ -513,6 +519,12 @@ export const typeDefs = `#graphql
     it, otherwise the error names its admin.
     """
     splitterForEvent(eventManagerEventId: ID!, timeZone: String): Splitter!
+    """
+    Link a splitter to an Event Manager event the caller can see, so the event's "Split costs"
+    button opens it; null unlinks. Refused when the event has another splitter. Members and
+    details stay as they are. Admin only.
+    """
+    linkSplitterToEvent(id: ID!, eventManagerEventId: ID): Splitter!
     "Edit a splitter's details. Admin only."
     updateSplitter(id: ID!, input: UpdateSplitterInput!): Splitter!
     "Make a new join link. The old one stops working at once. Admin only."
