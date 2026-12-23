@@ -88,7 +88,7 @@ export function MySpending({ splitter }: { splitter: Splitter }) {
           <Link
             to={addPath}
             aria-label="Add personal expense"
-            className="glass-primary fixed right-5 bottom-6 z-30 flex h-14 w-14 items-center justify-center rounded-full text-primary-foreground transition-[filter,transform] hover:brightness-105 active:scale-95 lg:hidden"
+            className="glass-primary fixed right-5 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-30 flex h-14 w-14 items-center justify-center rounded-full text-primary-foreground transition-[filter,transform] hover:brightness-105 active:scale-95 lg:hidden"
           >
             <Icon name="plus" className="h-6 w-6" />
           </Link>

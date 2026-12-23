@@ -67,6 +67,15 @@ The admin shares `/join/<inviteToken>` by copying it, through the phone's share 
 
 Chat apps read a page without running JavaScript, so link previews come from the server: the frontend nginx serves `/join/<token>` with SSI on, and the `<!--# include virtual="/link-preview/join/$invite_token" -->` comment in `frontend/index.html` is replaced by Open Graph tags from the backend (`GET /link-preview/join/:token`, `backend/src/linkPreview.ts`). The splitter's name, dates and member count go into the preview only while joining is on; old or unknown tokens get a generic preview. That backend route is reachable only through nginx's internal subrequest, and if the backend is down the page still loads without preview tags. On every other path, and under `pnpm dev`, the comment is a plain HTML comment. The preview image is `frontend/public/og-image.png`, linked from `APP_URL` (default `https://bills.dantepham.site`).
 
+## iPhone Home Screen app
+
+Added to the Home Screen, the site opens full screen like an app (the `apple-*` tags in `frontend/index.html`). Tags are read when it is added, so an older icon has to be removed and added again.
+
+- iOS gives that app its own storage. Since iOS 17.2 it copies Safari's cookies once, when the icon is added, so the `bs_device` cookie makes the app the same device as that Safari and edit rights carry over (`DeviceProvider` then reloads what was asked before the device was restored). On older versions, it is a separate device: a signed-out person pastes their invite link (`JoinByLink`).
+- Links tapped in a chat always open in Safari, never in this app. Links from the app to other sites open in Safari (`openInSafari`, as in Event Manager).
+- There is no reload button there, so the splitter list and page load new data when the person comes back to the app (`useRefreshOnReturn`). Forms do not.
+- Anything fixed to the top or bottom of the screen must leave room with `env(safe-area-inset-*)`.
+
 ## Deployment
 
 Pushing to `main` deploys to production at **https://bills.dantepham.site** (`.github/workflows/deploy.yml`): it builds the backend and frontend images, pushes them to GHCR, copies `docker-compose.yml` to `/opt/bill-splitter` on the shared VPS and runs `doppler run -- docker compose up -d`. MongoDB is the ecosystem's shared instance (`ecosystem-mongo`, DAN-90): the backend logs in as the `bill-splitter` user with `MONGO_PASSWORD` from Doppler `bill-splitter/prd` (a reference to `shared/prd`). Pull requests run lint, typecheck and build (`.github/workflows/ci.yml`).

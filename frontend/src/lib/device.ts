@@ -1,3 +1,5 @@
+import { inHomeScreenApp } from './homeScreenApp';
+
 /**
  * Device identity (DAN-30). A random id this browser keeps in localStorage and sends with every
  * request as X-Device-Id. The server also keeps it in an httpOnly cookie and hands it back if
@@ -53,7 +55,8 @@ export function deviceLabel(
   ua: string = navigator.userAgent,
   touchPoints: number = navigator.maxTouchPoints ?? 0,
 ): string {
-  return `${osName(ua, touchPoints)} · ${browserName(ua)}`;
+  const browser = inHomeScreenApp() ? 'Home Screen app' : browserName(ua);
+  return `${osName(ua, touchPoints)} · ${browser}`;
 }
 
 function osName(ua: string, touchPoints: number): string {

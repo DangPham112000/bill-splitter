@@ -11,6 +11,7 @@ import {
   type Splitter,
 } from '../graphql/splitters';
 import { InvitePanel } from '../components/InvitePanel';
+import { JoinByLink } from '../components/JoinByLink';
 import { SignInPrompt } from '../components/SignInPrompt';
 import { LinkedText } from '../components/LinkedText';
 import { MemberList } from '../components/MemberList';
@@ -19,6 +20,7 @@ import { MySpending } from '../components/MySpending';
 import { UndoDelete } from '../components/UndoDelete';
 import { BalanceList } from '../components/BalanceList';
 import { Card, EmojiTile, EmptyState, Icon, Loading } from '../components/ui';
+import { inHomeScreenApp, openInSafari, useRefreshOnReturn } from '../lib/homeScreenApp';
 import { btn } from '../lib/styles';
 import { useAuthState } from '../lib/useAuthState';
 import { useIsDesktop } from '../lib/useIsDesktop';
@@ -36,6 +38,7 @@ const TABS: { id: Tab; label: string; icon: 'receipt' | 'scale' | 'users' | 'loc
 export function SplitterPage() {
   const { id } = useParams();
   const { isLoaded, isSignedIn } = useAuthState();
+  useRefreshOnReturn();
   // Members who joined through the link on this device open it signed out (DAN-41).
   const { data, loading, error } = useQuery<{ splitter: Splitter | null }>(GET_SPLITTER, {
     variables: { id },
@@ -53,6 +56,7 @@ export function SplitterPage() {
               : 'You have not joined this splitter on this device. Open the invite link to pick your name.'}
           </EmptyState>
         </Card>
+        {inHomeScreenApp() && <JoinByLink />}
         {!isSignedIn && (
           <SignInPrompt message="Is your name linked to an account? Sign in to open it." />
         )}
@@ -107,7 +111,7 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
         <div
           role="tablist"
           aria-label="Splitter sections"
-          className="sticky top-16 z-20 lg:static lg:z-auto"
+          className="sticky top-[calc(4rem+env(safe-area-inset-top))] z-20 lg:static lg:z-auto"
         >
           {/* On a phone the list scrolls under these tabs, so they need the more opaque glass. */}
           <div className="glass-strong flex rounded-full p-1 lg:glass">
@@ -253,6 +257,7 @@ function SplitterHeader({ splitter }: { splitter: Splitter }) {
               href={splitter.linkedEvent.url}
               target="_blank"
               rel="noreferrer"
+              onClick={openInSafari}
               className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium text-primary-soft-foreground hover:bg-card"
             >
               Open in Event Manager

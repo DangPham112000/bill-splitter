@@ -1,8 +1,10 @@
 import { Link } from 'react-router';
 import { useQuery } from '@apollo/client/react';
 import { MY_SPLITTERS, type Splitter } from '../graphql/splitters';
+import { JoinByLink } from '../components/JoinByLink';
 import { SplitterCard } from '../components/SplitterCard';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from '../components/ui';
+import { inHomeScreenApp, useRefreshOnReturn } from '../lib/homeScreenApp';
 import { btn } from '../lib/styles';
 import { useAuthState } from '../lib/useAuthState';
 import { useIsDesktop } from '../lib/useIsDesktop';
@@ -20,6 +22,7 @@ const STEPS = [
 export function HomePage() {
   const { isLoaded, isSignedIn } = useAuthState();
   const isDesktop = useIsDesktop();
+  useRefreshOnReturn();
   // Signed out too: splitters joined through the link on this device (DAN-39).
   const { data, loading } = useQuery<{ mySplitters: Splitter[] }>(MY_SPLITTERS, {
     skip: !isLoaded,
@@ -48,6 +51,8 @@ export function HomePage() {
         </section>
       )}
 
+      {inHomeScreenApp() && isLoaded && !loading && !isSignedIn && !hasSplitters && <JoinByLink />}
+
       {(!isSignedIn || isDesktop) && (
         <section className="grid gap-3 sm:grid-cols-3">
           {STEPS.map((step) => (
@@ -65,7 +70,7 @@ export function HomePage() {
       {(isSignedIn || hasSplitters) && (
         <section className="flex flex-col gap-2">
           <SectionTitle>{isSignedIn ? 'My splitters' : 'Joined on this device'}</SectionTitle>
-          {loading ? (
+          {loading && !data ? (
             <Loading />
           ) : hasSplitters ? (
             <Card className="divide-y divide-border overflow-hidden">
@@ -88,7 +93,7 @@ export function HomePage() {
         <Link
           to="/new"
           aria-label="Create a splitter"
-          className={`${btn.primary} fixed right-5 bottom-6 z-20 h-14 px-5`}
+          className={`${btn.primary} fixed right-5 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-20 h-14 px-5`}
         >
           <Icon name="plus" />
           New

@@ -123,7 +123,7 @@ export function EditBlockedDialog({ onClose, ...props }: Props & { onClose: () =
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center backdrop-dim p-4 sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center backdrop-dim p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-blocked-title"
