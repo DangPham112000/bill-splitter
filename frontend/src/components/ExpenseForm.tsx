@@ -473,7 +473,7 @@ export function ExpenseForm({
       )}
 
       {/* Stays in reach of the thumb on a phone. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 glass-strong rounded-none border-x-0 border-b-0 p-3 lg:static lg:border-0 lg:bg-none lg:bg-transparent lg:p-0 lg:shadow-none">
+      <div className="fixed inset-x-0 bottom-0 z-30 glass-strong rounded-none border-x-0 border-b-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-none lg:bg-transparent lg:p-0 lg:shadow-none">
         <button
           type="submit"
           disabled={saving || deleting}

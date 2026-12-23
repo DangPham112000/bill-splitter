@@ -3,6 +3,7 @@ import { currencySymbol, formatAmount } from '@bill-splitter/shared';
 import AmountInput from './AmountInput';
 import { COMMON_CURRENCIES, currencyName, formatRate, otherCurrencies } from '../lib/currencies';
 import { dayLabel } from '../lib/moreOptions';
+import { openInSafari } from '../lib/homeScreenApp';
 import { btn } from '../lib/styles';
 import type { ExpenseMoneyState } from '../lib/useExpenseMoney';
 
@@ -98,6 +99,7 @@ export function MoneyFields({
                   href="https://www.exchangerate-api.com"
                   target="_blank"
                   rel="noreferrer"
+                  onClick={openInSafari}
                   className="underline underline-offset-2 hover:text-foreground"
                 >
                   Rates By Exchange Rate API

@@ -35,7 +35,7 @@ export function DeviceNicknameDialog({ onClose, reason }: Props) {
   // A portal, so a sticky parent (the desktop side column) cannot trap it under other parts.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center backdrop-dim p-4 sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center backdrop-dim p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="device-nickname-title"

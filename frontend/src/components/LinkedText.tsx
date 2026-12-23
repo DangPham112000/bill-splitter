@@ -1,3 +1,4 @@
+import { openInSafari } from '../lib/homeScreenApp';
 import { linkLabel, splitLinks } from '../lib/links';
 import { Icon } from './ui';
 
@@ -8,6 +9,7 @@ function LinkPill({ href, className = '' }: { href: string; className?: string }
       href={href}
       target="_blank"
       rel="noreferrer"
+      onClick={openInSafari}
       title={href}
       className={`glass inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 align-middle text-sm font-medium text-primary-soft-foreground hover:bg-card ${className}`}
     >

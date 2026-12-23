@@ -53,7 +53,7 @@ export function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="glass-strong sticky top-0 z-30 rounded-none border-x-0 border-t-0">
+      <header className="glass-strong sticky top-0 z-30 pt-[env(safe-area-inset-top)] rounded-none border-x-0 border-t-0">
         <div className="mx-auto flex h-14 max-w-xl items-center justify-between px-4">
           <Brand />
           {authEnabled && (
@@ -70,7 +70,7 @@ export function Layout() {
         <Outlet />
       </main>
       {/* Room below, so the floating "New" button never covers the footer. */}
-      <div className="pb-24">
+      <div className="pb-[calc(6rem+env(safe-area-inset-bottom))]">
         <DeviceFooter />
       </div>
     </div>
