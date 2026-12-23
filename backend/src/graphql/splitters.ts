@@ -14,7 +14,9 @@ import {
   splitterLookFromIcon,
 } from '@bill-splitter/shared';
 import {
+  AuditLogModel,
   DEFAULT_CURRENCY,
+  MemberDeviceModel,
   MemberModel,
   PersonalExpenseModel,
   SplitterModel,
@@ -549,6 +551,26 @@ export const splitterResolvers = {
 
       await saveOrBadInput(() => splitter.save());
       return splitter;
+    },
+
+    deleteSplitter: async (_parent: unknown, { id }: { id: string }, context: Context) => {
+      const splitter = await findAdministered(id, context);
+      const live = { splitterId: splitter._id, deletedAt: null };
+      if ((await TransactionModel.exists(live)) || (await PersonalExpenseModel.exists(live))) {
+        // One message for both, so it does not say that someone has personal expenses.
+        throw badInput('Only a splitter with no expenses can be deleted');
+      }
+      const ofSplitter = { splitterId: splitter._id };
+      // The splitter first: nobody can open or add to it while the rest is cleaned up.
+      await SplitterModel.deleteOne({ _id: splitter._id });
+      await Promise.all([
+        MemberModel.deleteMany(ofSplitter),
+        MemberDeviceModel.deleteMany(ofSplitter),
+        TransactionModel.deleteMany(ofSplitter),
+        PersonalExpenseModel.deleteMany(ofSplitter),
+        AuditLogModel.deleteMany(ofSplitter),
+      ]);
+      return true;
     },
 
     regenerateInviteToken: async (_parent: unknown, { id }: { id: string }, context: Context) => {

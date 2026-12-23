@@ -48,6 +48,8 @@ A splitter made without picking an event can be linked later with `linkSplitterT
 
 MCP requests have no session token to read the event with, so `create_splitter` (`eventId`) and `link_splitter_to_event` store `requestedEventId` instead. The API shows it as `linkedEvent`. The first "Split costs" click turns it into `linkedEvent`, provided the splitter's admin takes part in that event, so knowing an event's id is not enough to take its splitter.
 
+`deleteSplitter` (admin only) removes a splitter for good, with its members, device picks and audit log. It is refused while the splitter has any group or personal expense that is not deleted.
+
 ## Member
 
 A name inside one splitter. Members don't need an account. There is no User collection: signed-in users are identified by their Clerk user id from the ecosystem's shared Clerk app, and their email, name and avatar are read from the shared `core.users` (DAN-93).
