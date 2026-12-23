@@ -481,6 +481,13 @@ export const typeDefs = `#graphql
     hasInitialFund: Boolean
   }
 
+  "That an event has a splitter. The splitter itself only when the caller is in it."
+  type EventSplitter {
+    eventManagerEventId: ID!
+    "Null when the caller is not in the splitter yet."
+    splitter: Splitter
+  }
+
   type Query {
     health: Health!
     "Null when the request is not signed in. Sign-in is optional."
@@ -500,6 +507,11 @@ export const typeDefs = `#graphql
     the event already has a splitter.
     """
     splittersToLink(eventManagerEventId: ID!, timeZone: String): [Splitter!]!
+    """
+    Which of these Event Manager events already have a splitter, for Event Manager to mark them.
+    Events without one are left out. At most 1000 ids per call.
+    """
+    splittersOfEvents(eventManagerEventIds: [ID!]!): [EventSplitter!]!
     "The splitter behind a join link. Null when the token is unknown, e.g. after the link was regenerated."
     invite(token: String!): InvitePreview
     "The device sending the X-Device-Id header, or null if it is not registered."

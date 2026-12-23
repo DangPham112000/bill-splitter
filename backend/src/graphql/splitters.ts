@@ -209,6 +209,33 @@ async function findEventSplitter(
   }).sort({ createdAt: 1 });
 }
 
+const MAX_EVENTS_PER_CALL = 1000;
+
+/**
+ * Which events have a splitter, without asking Event Manager about each one. A link still waiting
+ * to be confirmed (requestedEventId) counts only for someone in that splitter: it was never
+ * checked against the event, so anyone else must not see it as the event's.
+ */
+async function splittersOfEvents(eventIds: string[], context: Context) {
+  requireClerkId(context);
+  if (eventIds.length > MAX_EVENTS_PER_CALL) {
+    throw badInput(`Ask about at most ${MAX_EVENTS_PER_CALL} events at a time`);
+  }
+  const [linked, requested] = await Promise.all([
+    SplitterModel.find({ 'linkedEvent.app': 'event-manager', 'linkedEvent.id': { $in: eventIds } }),
+    SplitterModel.find({ requestedEventId: { $in: eventIds } }).sort({ createdAt: 1 }),
+  ]);
+  const found = new Map<string, SplitterDoc | null>();
+  for (const splitter of linked) {
+    found.set(splitter.linkedEvent!.id, (await canRead(splitter, context)) ? splitter : null);
+  }
+  for (const splitter of requested) {
+    const eventId = splitter.requestedEventId!;
+    if (!found.has(eventId) && (await canRead(splitter, context))) found.set(eventId, splitter);
+  }
+  return [...found].map(([eventManagerEventId, splitter]) => ({ eventManagerEventId, splitter }));
+}
+
 const alreadyHasSplitter = (name: string) => badInput(`This event already has a splitter: ${name}`);
 
 /** Link a splitter to an event the caller was checked to see. One splitter per event. */
@@ -347,6 +374,13 @@ export const splitterResolvers = {
         return Boolean(start && end && start <= days.endDate && end >= days.startDate);
       });
     },
+
+    // Lets Event Manager show at a glance which events have a bill.
+    splittersOfEvents: (
+      _parent: unknown,
+      { eventManagerEventIds }: { eventManagerEventIds: string[] },
+      context: Context,
+    ) => splittersOfEvents(eventManagerEventIds, context),
 
     // Public: holding the link is the permission. Shows only what the link preview shows.
     invite: async (_parent: unknown, { token }: { token: string }, context: Context) => {

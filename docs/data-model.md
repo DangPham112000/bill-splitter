@@ -46,6 +46,8 @@ The join link is `/join/<inviteToken>` (DAN-36). The token is 128 random bits in
 
 A splitter made without picking an event can be linked later with `linkSplitterToEvent` (admin only; null unlinks), from the edit page or from "Split costs": before creating a splitter, `/events/:eventId` asks `splittersToLink` for the caller's own unlinked splitters with the same name or overlapping days, and offers them. Linking never changes members or details.
 
+Event Manager marks the events that have a splitter by calling `splittersOfEvents(eventManagerEventIds)` with the user's session token (`http://bill-splitter-backend:4000/graphql` on the `ecosystem` network). It stores nothing, so linking, unlinking and deleting here show up there on the next load. Someone who is not in the splitter learns only that there is one.
+
 MCP requests have no session token to read the event with, so `create_splitter` (`eventId`) and `link_splitter_to_event` store `requestedEventId` instead. The API shows it as `linkedEvent`. The first "Split costs" click turns it into `linkedEvent`, provided the splitter's admin takes part in that event, so knowing an event's id is not enough to take its splitter.
 
 `deleteSplitter` (admin only) removes a splitter for good, with its members, device picks and audit log. It is refused while the splitter has any group or personal expense that is not deleted.
