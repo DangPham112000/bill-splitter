@@ -39,6 +39,8 @@ services:
       # Event Manager's GraphQL on the ecosystem network, for creating a splitter from an event (DAN-96).
       - EVENT_MANAGER_GRAPHQL_URL=${EVENT_MANAGER_GRAPHQL_URL:-http://event-manager-backend:4000/graphql}
       - EVENT_MANAGER_URL=${EVENT_MANAGER_URL:-https://events.dantepham.site}
+      # Daily exchange rates for expenses paid in another currency (DAN-111). No key needed.
+      - EXCHANGE_RATES_URL=${EXCHANGE_RATES_URL:-https://open.er-api.com/v6/latest/USD}
     networks:
       default:
       ecosystem:

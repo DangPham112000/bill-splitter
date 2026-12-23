@@ -15,7 +15,10 @@ export type Splitter = {
   coverEmoji: string | null;
   startDate: string | null;
   endDate: string | null;
+  /** Preselected for new expenses; each one can use another. */
   currency: string;
+  /** What every amount, balance and transfer is in. */
+  settlementCurrency: string;
   hasInitialFund: boolean;
   status: 'open' | 'locked';
   inviteToken: string | null;
@@ -62,6 +65,7 @@ export const SPLITTER_FIELDS = gql`
     startDate
     endDate
     currency
+    settlementCurrency
     hasInitialFund
     status
     inviteToken

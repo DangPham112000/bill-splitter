@@ -1,10 +1,9 @@
 import { gql } from '@apollo/client';
+import { EXPENSE_MONEY, type ExpenseMoney } from './money';
 
 /** Something the caller bought just for themselves (DAN-135). Nobody else can read it. */
-export type PersonalExpense = {
+export type PersonalExpense = ExpenseMoney & {
   id: string;
-  /** Whole minor units of the splitter's currency. */
-  amount: number;
   description: string;
   category: string | null;
   note: string | null;
@@ -39,7 +38,7 @@ export const MY_SPENDING = gql`
         }
         expenses {
           id
-          amount
+          ${EXPENSE_MONEY}
           description
           category
           note

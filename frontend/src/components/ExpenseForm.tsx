@@ -6,12 +6,13 @@ import {
   formatAmount,
   formatAmountInput,
   parseAmount,
+  rescaleAmount,
   splitAmount,
   type SplitMethod,
 } from '@bill-splitter/shared';
-import AmountInput from './AmountInput';
 import { CategoryPicker } from './CategoryPicker';
 import { DisabledReason } from './DisabledReason';
+import { MoneyFields } from './MoneyFields';
 import { MoreOptionsToggle, type DefaultItem } from './MoreOptions';
 import { Field } from './SplitterForm';
 import { Avatar, Icon, SectionTitle } from './ui';
@@ -25,6 +26,7 @@ import {
 import type { DeletedExpense } from '../lib/deletedExpense';
 import { dayLabel, useMoreOptions } from '../lib/moreOptions';
 import { btn, cardClass, inputClass } from '../lib/styles';
+import { useExpenseMoney } from '../lib/useExpenseMoney';
 
 const METHODS: { id: SplitMethod; label: string; hint: string }[] = [
   { id: 'equal', label: 'Equally', hint: 'Everyone ticked pays the same.' },
@@ -79,7 +81,9 @@ export function ExpenseForm({
   const members = splitter.members;
 
   const oldSplit = expense?.split;
-  const [amount, setAmount] = useState<number | null>(expense?.amount ?? null);
+  const money = useExpenseMoney(splitter, expense);
+  // Equal and shares split the settled amount; exact parts are typed in the currency paid.
+  const { settled: amount, entered } = money;
   const [description, setDescription] = useState(expense?.description ?? '');
   const [category, setCategory] = useState<string | null>(expense?.category ?? null);
   const [date, setDate] = useState(() => expense?.date ?? today());
@@ -96,7 +100,9 @@ export function ExpenseForm({
   );
   const [exact, setExact] = useState<Record<string, number | null>>(() =>
     oldSplit?.method === 'exact'
-      ? Object.fromEntries(oldSplit.participants.map((p) => [p.member.id, p.amount]))
+      ? Object.fromEntries(
+          oldSplit.participants.map((p) => [p.member.id, p.originalAmount ?? p.amount]),
+        )
       : {},
   );
   const [error, setError] = useState<string | null>(null);
@@ -132,7 +138,7 @@ export function ExpenseForm({
     }
   }
   const exactTotal = participants.reduce((s, p) => s + (p.amount ?? 0), 0);
-  const remaining = amount ? amount - exactTotal : 0;
+  const remaining = entered ? entered - exactTotal : 0;
 
   const toggle = (memberId: string) =>
     setSelected((s) => {
@@ -168,7 +174,6 @@ export function ExpenseForm({
       field: 'expense-split',
       hint: 'Change how it is split',
     },
-    { key: 'currency', label: splitter.currency },
     { key: 'date', label: dayLabel(date), field: 'expense-date', hint: 'Change the date' },
   ];
   if (categoryInfo) {
@@ -191,7 +196,7 @@ export function ExpenseForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    if (!amount) return setError('Enter the amount.');
+    if (money.problem) return setError(money.problem);
     if (!description.trim()) return setError('Say what it was for, e.g. "Lẩu gà lá é".');
     // A split problem lives in the options: open them on the split so it can be fixed.
     const splitError =
@@ -199,15 +204,15 @@ export function ExpenseForm({
         ? 'Pick at least one person to split with.'
         : method === 'exact' && remaining !== 0
           ? remaining > 0
-            ? `${formatAmount(remaining, splitter.currency)} still has to be given to someone.`
-            : `The amounts are ${formatAmount(-remaining, splitter.currency)} over the total.`
+            ? `${formatAmount(remaining, money.currency)} still has to be given to someone.`
+            : `The amounts are ${formatAmount(-remaining, money.currency)} over the total.`
           : splitProblem;
     if (splitError) {
       options.reveal('expense-split');
       return setError(splitError);
     }
     const input = {
-      amount,
+      ...money.input(),
       description: description.trim(),
       date,
       category,
@@ -251,13 +256,17 @@ export function ExpenseForm({
       </div>
 
       <div className={`${cardClass} p-4`}>
-        <AmountInput
-          value={amount}
-          onChange={setAmount}
-          currency={splitter.currency}
-          label="How much?"
-          autoFocus={!expense}
-          quickAdd={!expense}
+        <MoneyFields
+          money={money}
+          defaultCurrency={splitter.currency}
+          editing={Boolean(expense)}
+          onCurrencyChange={(from, to) =>
+            setExact((parts) =>
+              Object.fromEntries(
+                Object.entries(parts).map(([id, n]) => [id, n && rescaleAmount(n, from, to)]),
+              ),
+            )
+          }
         />
       </div>
 
@@ -399,7 +408,8 @@ export function ExpenseForm({
                     )}
                     {on && method === 'exact' ? (
                       <MiniAmountInput
-                        currency={splitter.currency}
+                        key={money.currency}
+                        currency={money.currency}
                         value={exact[member.id] ?? null}
                         onChange={(n) => setExact((s) => ({ ...s, [member.id]: n }))}
                         label={`Amount for ${member.displayName}`}
@@ -407,7 +417,7 @@ export function ExpenseForm({
                     ) : (
                       <span className="w-24 shrink-0 text-right text-sm tabular-nums text-muted-foreground">
                         {on && preview?.has(member.id)
-                          ? formatAmount(preview.get(member.id)!, splitter.currency)
+                          ? formatAmount(preview.get(member.id)!, money.settlement)
                           : ''}
                       </span>
                     )}
@@ -415,7 +425,7 @@ export function ExpenseForm({
                 );
               })}
             </ul>
-            {method === 'exact' && amount ? (
+            {method === 'exact' && entered ? (
               <p
                 className={`px-1 text-sm ${remaining === 0 ? 'text-success' : 'text-warning'}`}
                 aria-live="polite"
@@ -423,8 +433,8 @@ export function ExpenseForm({
                 {remaining === 0
                   ? 'Adds up to the total.'
                   : remaining > 0
-                    ? `${formatAmount(remaining, splitter.currency)} left to assign`
-                    : `${formatAmount(-remaining, splitter.currency)} over the total`}
+                    ? `${formatAmount(remaining, money.currency)} left to assign`
+                    : `${formatAmount(-remaining, money.currency)} over the total`}
               </p>
             ) : null}
           </section>
@@ -473,8 +483,8 @@ export function ExpenseForm({
             ? 'Saving…'
             : expense
               ? 'Save'
-              : amount
-                ? `Add ${formatAmount(amount, splitter.currency)}`
+              : entered
+                ? `Add ${formatAmount(entered, money.currency)}`
                 : 'Add'}
         </button>
       </div>

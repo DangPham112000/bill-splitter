@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { currencySymbol } from '@bill-splitter/shared';
+import { DEFAULT_CURRENCY, currencySymbol } from '@bill-splitter/shared';
 import { SPLITTER_TYPE_LABELS, type SplitterType } from '../graphql/splitters';
 import { type SplitterFormValues } from '../lib/splitterForm';
+import { COMMON_CURRENCIES } from '../lib/currencies';
 import { btn, cardClass, inputClass } from '../lib/styles';
 import { MoreOptionsToggle, type DefaultItem } from './MoreOptions';
 import { daysLabel, useMoreOptions } from '../lib/moreOptions';
@@ -10,7 +11,6 @@ import { SectionTitle, Switch } from './ui';
 const EMOJIS = ['🏖️', '⛰️', '✈️', '🏕️', '🎉', '🎂', '🍻', '🍜', '💼', '🏠'];
 
 // The currencies Vietnamese groups travel with most; VND first.
-const CURRENCIES = ['VND', 'THB', 'CNY', 'KRW', 'JPY', 'SGD', 'MYR', 'USD', 'EUR'];
 
 /** Shown on the type buttons, and faded in the cover tile until an emoji is picked. */
 const TYPE_EMOJI: Record<SplitterType, string> = {
@@ -62,8 +62,8 @@ type SplitterFormProps = {
   childrenSummary?: DefaultItem[];
   /** The id of the field `error` is about: opened and focused when the error appears. */
   errorField?: string | null;
-  /** Whether the currency may still change (it cannot once there are transactions). */
-  currencyHint?: string;
+  /** What balances are in, whatever the default currency of an expense is. */
+  settlementCurrency?: string;
   submitting: boolean;
   error?: string | null;
   onSubmit: (values: SplitterFormValues) => void;
@@ -82,7 +82,7 @@ export function SplitterForm({
   children,
   childrenSummary = [],
   errorField,
-  currencyHint,
+  settlementCurrency = DEFAULT_CURRENCY,
   submitting,
   error,
   onSubmit,
@@ -100,9 +100,9 @@ export function SplitterForm({
     if (error && errorField) reveal(errorField);
   }, [error, errorField, reveal]);
 
-  const currencies = CURRENCIES.includes(values.currency)
-    ? CURRENCIES
-    : [values.currency, ...CURRENCIES];
+  const currencies = COMMON_CURRENCIES.includes(values.currency)
+    ? COMMON_CURRENCIES
+    : [values.currency, ...COMMON_CURRENCIES];
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -306,8 +306,8 @@ export function SplitterForm({
               </div>
 
               <Row
-                label="Currency"
-                hint={currencyHint ?? 'Every amount in this splitter is in this currency.'}
+                label="Default currency"
+                hint={`Preselected for new expenses. Each one can use another currency; balances are in ${settlementCurrency}.`}
               >
                 <div
                   id="splitter-currency"

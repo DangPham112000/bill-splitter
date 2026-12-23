@@ -1,6 +1,6 @@
 # Bill Splitter
 
-Split the costs of a trip, project or party. Members join through a link without signing in, record what they paid and received, and the app works out who pays whom with the fewest transfers. Amounts default to VND, and a splitter can use another currency such as THB or CNY.
+Split the costs of a trip, project or party. Members join through a link without signing in, record what they paid and received, and the app works out who pays whom with the fewest transfers. Balances are in VND. An expense can be entered in any currency, such as THB or CNY: the app shows an estimate in VND from the day's rate until someone enters the exact amount charged.
 
 ## Stack
 
@@ -15,7 +15,7 @@ pnpm monorepo, the same stack as Event Manager:
 
 ## Data model
 
-Collections, fields and indexes are described in [docs/data-model.md](docs/data-model.md). VND is the default currency and any other can be chosen per splitter; amounts are stored as integers in the currency's minor unit.
+Collections, fields and indexes are described in [docs/data-model.md](docs/data-model.md). A splitter's currency is only the one picked first for new expenses; balances are in VND. Amounts are stored as integers in the currency's minor unit.
 
 ## Run locally
 
@@ -57,6 +57,7 @@ Agents add expenses the same way the forms do (DAN-125). `POST /mcp` is a statel
 - **Sign-in:** a Clerk OAuth access token (connectors in claude.ai, ChatGPT, Gemini; dynamic client registration is on in the shared Clerk app), or a personal API key `bsk_...` made on the `/agents` page, sent as `Authorization: Bearer` or `?key=`. A 401 points OAuth clients at `/.well-known/oauth-protected-resource/mcp`, which names Clerk's Frontend API, decoded from `CLERK_PUBLISHABLE_KEY`.
 - **Tools:** `list_splitters`, `get_splitter`, `check_duplicate_expense` (read only), `create_splitter`, `link_splitter_to_event`, `add_member`, `add_expense`, `update_expense`, `get_my_spending`, `add_personal_expense`, `update_personal_expense`. They call the GraphQL resolvers with a context for the signed-in user, so permissions are checked in one place. Nothing is deleted.
 - **Identity:** the agent acts as the account's own member and from the account's "AI agent" device (see [docs/data-model.md](docs/data-model.md#device)). Names picked anonymously on a phone stay with that phone.
+- **Currencies:** `add_expense`, `update_expense` and the personal ones take `currency` (what was paid in) and `exactAmount` (what it really cost in the settlement currency, once known). Without `exactAmount` the cost is estimated and marked `estimated`.
 - **Duplicate guard:** `add_expense` refuses with `{ created: false, reason, duplicates }` when an expense with the same amount within a day has a similar description or was added in the last 15 minutes; the agent retries with `allowDuplicate: true` once the user agrees.
 - Try it locally: create a key on `/agents`, then `claude mcp add --transport http bill-splitter http://localhost:5173/mcp --header "Authorization: Bearer bsk_..."`.
 

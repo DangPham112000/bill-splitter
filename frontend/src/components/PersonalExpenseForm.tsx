@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation } from '@apollo/client/react';
 import { EXPENSE_CATEGORIES, formatAmount } from '@bill-splitter/shared';
-import AmountInput from './AmountInput';
 import { CategoryPicker } from './CategoryPicker';
+import { MoneyFields } from './MoneyFields';
 import { MoreOptionsToggle, type DefaultItem } from './MoreOptions';
 import { Field } from './SplitterForm';
 import { Icon } from './ui';
@@ -17,6 +17,7 @@ import {
 import type { DeletedExpense } from '../lib/deletedExpense';
 import { dayLabel, useMoreOptions } from '../lib/moreOptions';
 import { btn, cardClass, inputClass } from '../lib/styles';
+import { useExpenseMoney } from '../lib/useExpenseMoney';
 
 /** Today on this device, as YYYY-MM-DD. */
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -34,7 +35,7 @@ export function PersonalExpenseForm({
 }) {
   const navigate = useNavigate();
   const back = `/s/${splitter.id}?tab=me`;
-  const [amount, setAmount] = useState<number | null>(expense?.amount ?? null);
+  const money = useExpenseMoney(splitter, expense);
   const [description, setDescription] = useState(expense?.description ?? '');
   const [category, setCategory] = useState<string | null>(expense?.category ?? null);
   const [date, setDate] = useState(() => expense?.date ?? today());
@@ -50,7 +51,6 @@ export function PersonalExpenseForm({
   const categoryInfo = EXPENSE_CATEGORIES.find((c) => c.id === category);
   const summary: DefaultItem[] = [
     { key: 'owner', label: 'Just for you' },
-    { key: 'currency', label: splitter.currency },
     { key: 'date', label: dayLabel(date), field: 'personal-date', hint: 'Change the date' },
   ];
   if (categoryInfo) {
@@ -73,10 +73,10 @@ export function PersonalExpenseForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    if (!amount) return setError('Enter the amount.');
+    if (money.problem) return setError(money.problem);
     if (!description.trim()) return setError('Say what it was for, e.g. "Quà lưu niệm".');
     const input = {
-      amount,
+      ...money.input(),
       description: description.trim(),
       date,
       category,
@@ -126,14 +126,7 @@ export function PersonalExpenseForm({
       </p>
 
       <div className={`${cardClass} p-4`}>
-        <AmountInput
-          value={amount}
-          onChange={setAmount}
-          currency={splitter.currency}
-          label="How much?"
-          autoFocus={!expense}
-          quickAdd={!expense}
-        />
+        <MoneyFields money={money} defaultCurrency={splitter.currency} editing={Boolean(expense)} />
       </div>
 
       <Field label="What for?">
@@ -210,8 +203,8 @@ export function PersonalExpenseForm({
             ? 'Saving…'
             : expense
               ? 'Save'
-              : amount
-                ? `Add ${formatAmount(amount, splitter.currency)}`
+              : money.entered
+                ? `Add ${formatAmount(money.entered, money.currency)}`
                 : 'Add'}
         </button>
       </div>

@@ -1,7 +1,9 @@
 import type { Context } from '../auth.js';
 import { getHealth } from '../health.js';
 import { findUser } from '../coreUsers.js';
-import { splitterResolvers } from './splitters.js';
+import { getExchangeRate } from '../exchangeRates.js';
+import { isCurrencyCode } from '../models/index.js';
+import { formatDay, splitterResolvers } from './splitters.js';
 import { deviceResolvers } from './devices.js';
 import { memberResolvers } from './members.js';
 import { transactionResolvers } from './transactions.js';
@@ -24,6 +26,8 @@ export const resolvers = {
         }
       );
     },
+    exchangeRate: (_parent: unknown, { from, to }: { from: string; to: string }) =>
+      isCurrencyCode(from) && isCurrencyCode(to) ? getExchangeRate(from, to) : null,
     ...splitterResolvers.Query,
     ...deviceResolvers.Query,
     ...apiKeyResolvers.Query,
@@ -41,6 +45,10 @@ export const resolvers = {
     ...splitterResolvers.Splitter,
     ...transactionResolvers.Splitter,
     ...personalExpenseResolvers.Splitter,
+  },
+  ExchangeRate: { date: ({ date }: { date: Date }) => formatDay(date) },
+  OriginalAmount: {
+    rateDate: ({ rateDate }: { rateDate?: Date | null }) => (rateDate ? formatDay(rateDate) : null),
   },
   Transaction: transactionResolvers.Transaction,
   PersonalExpense: personalExpenseResolvers.PersonalExpense,

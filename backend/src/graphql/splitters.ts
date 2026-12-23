@@ -23,6 +23,7 @@ import {
   TransactionModel,
   isCurrencyCode,
   normalizeName,
+  settlementCurrencyOf,
 } from '../models/index.js';
 
 type SplitterDoc = InstanceType<typeof SplitterModel>;
@@ -452,6 +453,7 @@ export const splitterResolvers = {
           startDate: parseDay(input.startDate, 'startDate'),
           endDate: parseDay(input.endDate, 'endDate'),
           currency: parseCurrency(input.currency),
+          settlementCurrency: DEFAULT_CURRENCY,
           hasInitialFund: input.hasInitialFund ?? false,
           adminUserId: clerkId,
           linkedEvent: event ? { app: 'event-manager', id: event.id } : undefined,
@@ -507,6 +509,7 @@ export const splitterResolvers = {
             startDate: parseDay(days.startDate, 'startDate'),
             endDate: parseDay(days.endDate, 'endDate'),
             currency: DEFAULT_CURRENCY,
+            settlementCurrency: DEFAULT_CURRENCY,
             hasInitialFund: false,
             adminUserId: clerkId,
             linkedEvent: { app: 'event-manager', id: event.id },
@@ -569,32 +572,13 @@ export const splitterResolvers = {
       if ('startDate' in input) splitter.startDate = parseDay(input.startDate, 'startDate');
       if ('endDate' in input) splitter.endDate = parseDay(input.endDate, 'endDate');
 
-      let currencyChanged = false;
       if (input.currency != null) {
-        const currency = parseCurrency(input.currency);
-        currencyChanged = currency !== splitter.currency;
-        // Amounts are stored in the currency's minor unit, so switching would change their value.
-        const live = { splitterId: splitter._id, deletedAt: null };
-        if (
-          currencyChanged &&
-          ((await TransactionModel.exists(live)) || (await PersonalExpenseModel.exists(live)))
-        ) {
-          // One message for both, so it does not say that someone has personal expenses.
-          throw badInput('The currency cannot change while the splitter has amounts in it');
-        }
-        splitter.currency = currency;
+        // Only the default for new expenses. Amounts stay in the settlement currency, which is
+        // written down here for splitters that so far relied on it being the same.
+        splitter.settlementCurrency = settlementCurrencyOf(splitter);
+        splitter.currency = parseCurrency(input.currency);
       }
 
-      if (currencyChanged) {
-        await saveOrBadInput(() => splitter.validate());
-        // Deleted expenses are only kept for Undo, which would bring them back in the wrong
-        // currency. The audit log still has the group's.
-        const deleted = { splitterId: splitter._id, deletedAt: { $ne: null } };
-        await Promise.all([
-          TransactionModel.deleteMany(deleted),
-          PersonalExpenseModel.deleteMany(deleted),
-        ]);
-      }
       await saveOrBadInput(() => splitter.save());
       return splitter;
     },
@@ -640,6 +624,7 @@ export const splitterResolvers = {
 
   Splitter: {
     id: (splitter: SplitterDoc) => splitter._id.toString(),
+    settlementCurrency: settlementCurrencyOf,
     startDate: (splitter: SplitterDoc) => formatDay(splitter.startDate),
     endDate: (splitter: SplitterDoc) => formatDay(splitter.endDate),
     createdAt: (splitter: SplitterDoc) => splitter.createdAt.toISOString(),

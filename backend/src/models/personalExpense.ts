@@ -1,5 +1,6 @@
 import { Schema, model, type InferSchemaType } from 'mongoose';
 import { isPositiveAmount } from './money.js';
+import { originalAmountSchema } from './transaction.js';
 
 /**
  * Money someone spent on a trip just for themselves (DAN-135), e.g. souvenirs. Private to that
@@ -15,12 +16,14 @@ const personalExpenseSchema = new Schema(
     // only the device it was added on can see it.
     userId: { type: String, default: null },
     createdByDeviceId: { type: String, required: true },
-    // In the splitter's currency, in minor units.
+    // In the splitter's settlement currency, in minor units.
     amount: {
       type: Number,
       required: true,
       validate: { validator: isPositiveAmount, message: 'amount must be a positive whole amount' },
     },
+    // As on a transaction: what was paid in another currency.
+    original: { type: originalAmountSchema },
     description: { type: String, trim: true, maxlength: 200, required: true },
     // One of EXPENSE_CATEGORIES in the shared package.
     category: { type: String, trim: true, maxlength: 50 },

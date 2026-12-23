@@ -9,12 +9,14 @@ import {
   type Settlement,
 } from '../graphql/transactions';
 import { cardClass } from '../lib/styles';
+import { EstimateNote } from './ExpenseAmount';
 import { Avatar, Card, EmptyState, Loading, SectionTitle } from './ui';
 
 type Data = {
   splitter: {
     id: string;
     me: MemberRef | null;
+    transactions: { id: string; estimated: boolean }[];
     balances: { fund: number; totalExpenses: number; members: MemberBalance[] };
     settlement: Settlement;
   } | null;
@@ -75,6 +77,7 @@ export function BalanceList({
 
   return (
     <div className="flex flex-col gap-5">
+      <EstimateNote count={splitter.transactions.filter((t) => t.estimated).length} />
       <section className="flex flex-col gap-2">
         <SectionTitle>Balances</SectionTitle>
         <ul className={`${cardClass} divide-y divide-border overflow-hidden`}>

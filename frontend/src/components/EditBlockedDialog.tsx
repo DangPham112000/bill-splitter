@@ -37,7 +37,9 @@ export function EditBlockedMessage({ expense, splitter, close }: Props & { close
   const { label, nickname } = expense.addedOn;
   const device = nickname ? `${label} (“${nickname}”)` : label;
   const addedDay = formatDay(new Date(expense.createdAt).toLocaleDateString('en-CA'));
-  const amount = formatAmount(expense.amount, splitter.currency);
+  const amount = expense.original
+    ? formatAmount(expense.original.amount, expense.original.currency)
+    : formatAmount(expense.amount, splitter.settlementCurrency);
   const request =
     `Hi! Could you change “${expense.description}” (${amount}, ${formatDay(expense.date)}) in ` +
     `“${splitter.name}” for me? ` +

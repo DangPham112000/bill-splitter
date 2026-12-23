@@ -151,7 +151,7 @@ function SplitterView({ splitter }: { splitter: Splitter }) {
           {shownTab === 'balances' && (
             <BalanceList
               splitterId={splitter.id}
-              currency={splitter.currency}
+              currency={splitter.settlementCurrency}
               members={splitter.members}
             />
           )}
@@ -208,6 +208,9 @@ function SplitterHeader({ splitter }: { splitter: Splitter }) {
     SPLITTER_TYPE_LABELS[splitter.type],
     dates,
     `${splitter.currency} ${currencySymbol(splitter.currency)}`,
+    splitter.currency !== splitter.settlementCurrency
+      ? `settled in ${splitter.settlementCurrency} ${currencySymbol(splitter.settlementCurrency)}`
+      : null,
     splitter.hasInitialFund ? 'Initial fund' : null,
   ].filter(Boolean);
 
