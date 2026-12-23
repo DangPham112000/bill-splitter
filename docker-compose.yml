@@ -40,8 +40,13 @@ services:
       - EVENT_MANAGER_GRAPHQL_URL=${EVENT_MANAGER_GRAPHQL_URL:-http://event-manager-backend:4000/graphql}
       - EVENT_MANAGER_URL=${EVENT_MANAGER_URL:-https://events.dantepham.site}
     networks:
-      - default
-      - ecosystem
+      default:
+      ecosystem:
+        # Stable name for other ecosystem apps calling this API server to server (Event Manager
+        # asks which events have a splitter). Every stack has a service called "backend", so that
+        # name is ambiguous here.
+        aliases:
+          - bill-splitter-backend
     # No published port: the frontend nginx reaches it over the internal network.
 
 networks:
