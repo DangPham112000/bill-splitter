@@ -40,7 +40,7 @@ export function HomePage() {
           </p>
           <Link
             to="/new"
-            className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/85 px-5 py-3 font-semibold text-[oklch(0.5_0.17_45)] shadow-[inset_0_1px_0_white,0_6px_16px_-6px_rgb(0_0_0/0.25)] backdrop-blur-md transition-colors hover:bg-white"
+            className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/60 bg-white/90 px-5 py-3 font-semibold text-[oklch(0.5_0.17_45)] shadow-[inset_0_1px_0_white,0_6px_16px_-6px_rgb(0_0_0/0.25)] transition-colors hover:bg-white"
           >
             <Icon name="plus" />
             Create a splitter

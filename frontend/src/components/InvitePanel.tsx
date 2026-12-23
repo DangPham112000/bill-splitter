@@ -147,7 +147,7 @@ function QrDialog({ link, name, onClose }: { link: string; name: string; onClose
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-sm flex-col items-center gap-4 glass-strong rounded-3xl p-6 text-center"
+        className="flex w-full max-w-sm flex-col items-center gap-4 glass-popup rounded-3xl p-6 text-center"
       >
         <h2 className="text-lg font-semibold break-words">{name}</h2>
         <div className="rounded-2xl bg-white p-3">

@@ -159,8 +159,8 @@ export function EventPicker({ events, loading, failed, value, onChange, mode = '
     <div
       className={
         isDesktop
-          ? 'absolute inset-x-0 top-full z-40 mt-2 flex max-h-[min(30rem,65vh)] flex-col overflow-hidden glass-strong rounded-3xl'
-          : 'fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-hidden glass-strong rounded-t-3xl border-b-0 pb-[env(safe-area-inset-bottom)]'
+          ? 'absolute inset-x-0 top-full z-40 mt-2 flex max-h-[min(30rem,65vh)] flex-col overflow-hidden glass-popup rounded-3xl'
+          : 'fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-hidden glass-popup rounded-t-3xl border-b-0 pb-[env(safe-area-inset-bottom)]'
       }
       onKeyDown={onListKey}
       role="dialog"

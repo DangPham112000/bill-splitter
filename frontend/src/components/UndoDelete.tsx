@@ -48,7 +48,7 @@ export function UndoDelete() {
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-foreground/90 px-4 py-3 text-sm text-background shadow-lg backdrop-blur-md lg:bottom-6"
+      className="fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-foreground/95 px-4 py-3 text-sm text-background shadow-lg lg:bottom-6"
     >
       <span className={`min-w-0 flex-1 ${error ? '' : 'truncate'}`}>
         {error ?? `Deleted “${deleted.description}”`}
