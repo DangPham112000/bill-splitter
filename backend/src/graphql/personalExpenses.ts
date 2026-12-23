@@ -9,11 +9,13 @@ import {
   type PersonalExpense,
 } from '../models/index.js';
 import { findReadable, formatDay, saveOrBadInput } from './splitters.js';
+import { isEstimated, resolveMoney, type Money, type MoneyInput } from './enteredMoney.js';
 import {
   DAY_MS,
   RECENT_MS,
   expenseDetails,
   liveTransactions,
+  moneyOf,
   myMember,
   similarText,
   type ExpenseDetailsInput,
@@ -113,10 +115,15 @@ async function ownExpenses(
 const createdAtOf = (expense: PersonalExpenseDoc) =>
   (expense as unknown as { createdAt: Date }).createdAt;
 
+const sameMoney = (a: PersonalExpenseDoc, b: Money) =>
+  a.original || b.original
+    ? a.original?.currency === b.original?.currency && a.original?.amount === b.original?.amount
+    : a.amount === b.amount;
+
 /** The caller's own personal expenses that look like this one, as findDuplicateExpenses does. */
 export async function findDuplicatePersonalExpenses(
   splitter: SplitterDoc,
-  expense: { amount: number; description: string; date: Date },
+  expense: Money & { description: string; date: Date },
   context: Context,
   excludeId?: mongoose.Types.ObjectId,
 ): Promise<PersonalExpenseDoc[]> {
@@ -125,7 +132,7 @@ export async function findDuplicatePersonalExpenses(
   const recent = Date.now() - RECENT_MS;
   return (await ownExpenses(splitter, me, context)).filter(
     (e) =>
-      e.amount === expense.amount &&
+      sameMoney(e, expense) &&
       !excludeId?.equals(e._id) &&
       Math.abs(e.date.getTime() - expense.date.getTime()) <= DAY_MS &&
       (similarText(e.description, expense.description) || createdAtOf(e).getTime() > recent),
@@ -185,7 +192,7 @@ export const personalExpenseResolvers = {
   Mutation: {
     addPersonalExpense: async (
       _parent: unknown,
-      { splitterId, input }: { splitterId: string; input: ExpenseDetailsInput },
+      { splitterId, input }: { splitterId: string; input: ExpenseDetailsInput & MoneyInput },
       context: Context,
     ) => {
       const splitter = await findReadable(splitterId, context);
@@ -198,6 +205,7 @@ export const personalExpenseResolvers = {
       const device = await requireDevice(context.deviceId);
       const expense = new PersonalExpenseModel({
         ...expenseDetails(input),
+        ...(await resolveMoney(splitter, input)),
         splitterId: splitter._id,
         memberId: me._id,
         userId: context.clerkId && me.userId === context.clerkId ? context.clerkId : null,
@@ -209,20 +217,22 @@ export const personalExpenseResolvers = {
 
     updatePersonalExpense: async (
       _parent: unknown,
-      { id, input }: { id: string; input: Partial<ExpenseDetailsInput> },
+      { id, input }: { id: string; input: Partial<ExpenseDetailsInput> & MoneyInput },
       context: Context,
     ) => {
-      const { expense } = await findOwnExpense(id, context);
+      const { expense, splitter } = await findOwnExpense(id, context);
+      const money = await resolveMoney(splitter, input, moneyOf(expense));
       // Undefined clears category and note.
       expense.set(
         expenseDetails({
-          amount: input.amount ?? expense.amount,
           description: input.description ?? expense.description,
           date: input.date ?? formatDay(expense.date),
           category: input.category !== undefined ? input.category : expense.category,
           note: input.note !== undefined ? input.note : expense.note,
         }),
       );
+      expense.set({ amount: money.amount });
+      expense.set('original', money.original);
       await saveOrBadInput(() => expense.save());
       return expense;
     },
@@ -251,5 +261,7 @@ export const personalExpenseResolvers = {
   PersonalExpense: {
     id: (expense: PersonalExpenseDoc) => expense._id.toString(),
     date: (expense: PersonalExpenseDoc) => formatDay(expense.date),
+    original: (expense: PersonalExpenseDoc) => expense.original ?? null,
+    estimated: (expense: PersonalExpenseDoc) => isEstimated(moneyOf(expense)),
   },
 };

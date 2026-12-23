@@ -1,14 +1,13 @@
 import { gql } from '@apollo/client';
 import type { SplitMethod } from '@bill-splitter/shared';
+import { EXPENSE_MONEY, type ExpenseMoney } from './money';
 
 /** Just what money screens show about a member. */
 export type MemberRef = { id: string; displayName: string };
 
-export type Transaction = {
+export type Transaction = ExpenseMoney & {
   id: string;
   type: 'expense' | 'income' | 'fund_contribution' | 'transfer';
-  /** Whole minor units of the splitter's currency. */
-  amount: number;
   description: string;
   category: string | null;
   note: string | null;
@@ -19,7 +18,13 @@ export type Transaction = {
   receivedBy: MemberRef | null;
   split: {
     method: SplitMethod;
-    participants: { member: MemberRef; shares: number | null; amount: number }[];
+    participants: {
+      member: MemberRef;
+      shares: number | null;
+      amount: number;
+      /** What was typed in an exact split of an expense paid in another currency. */
+      originalAmount: number | null;
+    }[];
   } | null;
   createdBy: MemberRef;
   addedOnThisDevice: boolean;
@@ -84,7 +89,7 @@ export const SPLITTER_EXPENSES = gql`
       transactions {
         id
         type
-        amount
+        ${EXPENSE_MONEY}
         description
         category
         note
@@ -98,6 +103,7 @@ export const SPLITTER_EXPENSES = gql`
             member { ${MEMBER_REF} }
             shares
             amount
+            originalAmount
           }
         }
         createdBy { ${MEMBER_REF} }
@@ -117,6 +123,10 @@ export const SPLITTER_BALANCES = gql`
     splitter(id: $id) {
       id
       me { ${MEMBER_REF} }
+      transactions {
+        id
+        estimated
+      }
       ${BALANCES}
       settlement(roundTo: $roundTo, viaMemberId: $viaMemberId) {
         exact

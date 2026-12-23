@@ -127,7 +127,7 @@ export function EditSplitterPage() {
         initial={initial}
         optionsForm="edit"
         startOptionsOpen={hasOptionalValues(initial)}
-        currencyHint="Can be changed only while there are no amounts in the splitter."
+        settlementCurrency={splitter.settlementCurrency}
         submitLabel="Save"
         submitting={saving || linking}
         error={error}

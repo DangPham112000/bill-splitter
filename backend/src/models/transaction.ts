@@ -10,6 +10,8 @@ const participantSchema = new Schema(
     shares: { type: Number, min: 1, validate: Number.isSafeInteger },
     // Resolved amount for every method, so balances never re-run the split.
     amount: { type: Number, required: true, validate: amountValidator },
+    // What was typed in an exact split of an expense paid in another currency.
+    originalAmount: { type: Number, validate: amountValidator },
   },
   { _id: false },
 );
@@ -22,9 +24,10 @@ const splitSchema = new Schema(
   { _id: false },
 );
 
-// What was actually paid when it was not in the splitter's currency, e.g. 500 THB spent on a
-// trip tracked in VND. The converted `amount` is what balances use; the rate is implied.
-const originalAmountSchema = new Schema(
+// What was actually paid when it was not in the settlement currency, e.g. 10 CNY on a trip settled
+// in VND. Balances use the converted `amount`. While that is an estimate, `rate` and `rateDate`
+// say what it was made with; both are gone once someone enters the exact amount charged.
+export const originalAmountSchema = new Schema(
   {
     currency: { type: String, uppercase: true, required: true, validate: currencyValidator },
     amount: {
@@ -35,6 +38,8 @@ const originalAmountSchema = new Schema(
         message: 'original amount must be a positive whole amount',
       },
     },
+    rate: { type: Number, min: 0 },
+    rateDate: { type: Date },
   },
   { _id: false },
 );
@@ -43,7 +48,7 @@ const transactionSchema = new Schema(
   {
     splitterId: { type: Schema.Types.ObjectId, ref: 'Splitter', required: true },
     type: { type: String, enum: TRANSACTION_TYPES, required: true },
-    // In the splitter's currency, in minor units.
+    // In the splitter's settlement currency, in minor units.
     amount: {
       type: Number,
       required: true,

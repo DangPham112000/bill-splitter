@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ChangeEvent } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   DEFAULT_CURRENCY,
   currencyDecimals,
@@ -16,6 +16,8 @@ type AmountInputProps = {
   onChange: (value: number | null) => void;
   currency?: string;
   label?: string;
+  /** Shown at the end of the label's line, e.g. a currency picker. */
+  labelAction?: ReactNode;
   /** Show the +10k / +50k / +100k / +500k chips. */
   quickAdd?: boolean;
   autoFocus?: boolean;
@@ -46,6 +48,7 @@ export default function AmountInput({
   onChange,
   currency = DEFAULT_CURRENCY,
   label = 'Amount',
+  labelAction,
   quickAdd = true,
   autoFocus,
 }: AmountInputProps) {
@@ -124,9 +127,12 @@ export default function AmountInput({
 
   return (
     <div className="flex flex-col gap-2 text-left">
-      <label htmlFor={id} className="text-sm font-medium text-foreground/90">
-        {label}
-      </label>
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-sm font-medium text-foreground/90">
+          {label}
+        </label>
+        {labelAction}
+      </div>
       <div
         className={`flex items-center rounded-xl border bg-card px-3 focus-within:ring-2 ${
           showError

@@ -13,14 +13,17 @@ const splitterSchema = new Schema(
     coverEmoji: { type: String, trim: true, maxlength: 16 },
     startDate: { type: Date },
     endDate: { type: Date },
-    // Currency every balance is computed in, e.g. THB for a Bangkok trip. Chosen at creation;
-    // changing it later would mean converting every transaction.
+    // Preselected for each new expense, e.g. CNY for a trip to China. Any expense can use another
+    // one, so this can change at any time.
     currency: {
       type: String,
       uppercase: true,
       default: DEFAULT_CURRENCY,
       validate: currencyValidator,
     },
+    // The currency every `amount` and balance is in. Set at creation and never changed. Splitters
+    // from before it existed have none and settle in `currency`: use settlementCurrencyOf().
+    settlementCurrency: { type: String, uppercase: true, validate: currencyValidator },
     // Secret part of the join link. Regenerating it invalidates old links.
     inviteToken: { type: String, required: true },
     // The admin can turn the link off without changing it (DAN-36).
@@ -67,6 +70,12 @@ splitterSchema.index(
 );
 
 splitterSchema.index({ requestedEventId: 1 }, { sparse: true });
+
+/** The currency a splitter's amounts, balances and transfers are in. */
+export const settlementCurrencyOf = (splitter: {
+  currency: string;
+  settlementCurrency?: string | null;
+}) => splitter.settlementCurrency ?? splitter.currency;
 
 export type Splitter = InferSchemaType<typeof splitterSchema>;
 export const SplitterModel = model('Splitter', splitterSchema);

@@ -10,6 +10,7 @@ import {
 import type { Splitter } from '../graphql/splitters';
 import { btn, cardClass } from '../lib/styles';
 import { useAuthState } from '../lib/useAuthState';
+import { EstimateNote, ExpenseAmount } from './ExpenseAmount';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from './ui';
 
 const NO_CATEGORY = { label: 'No category', emoji: '🧾' };
@@ -28,7 +29,7 @@ const COST_TITLE: Record<Splitter['type'], string> = {
  * part of the group's expenses, then the purchases. The server returns only the caller's own.
  */
 export function MySpending({ splitter }: { splitter: Splitter }) {
-  const { currency } = splitter;
+  const { settlementCurrency: currency } = splitter;
   const { data, loading } = useQuery<MySpendingData>(MY_SPENDING, {
     variables: { id: splitter.id },
     fetchPolicy: 'no-cache',
@@ -55,6 +56,8 @@ export function MySpending({ splitter }: { splitter: Splitter }) {
       {spending.total > 0 && (
         <Summary spending={spending} title={COST_TITLE[splitter.type]} currency={currency} />
       )}
+
+      <EstimateNote count={spending.expenses.filter((e) => e.estimated).length} />
 
       {spending.expenses.length === 0 ? (
         <Card>
@@ -220,8 +223,8 @@ function Row({
             <span className="line-clamp-2 text-xs text-muted-foreground">{expense.note}</span>
           )}
         </span>
-        <span className="shrink-0 font-semibold tabular-nums">
-          {formatAmount(expense.amount, currency)}
+        <span className="block shrink-0 text-right">
+          <ExpenseAmount expense={expense} currency={currency} />
         </span>
         <Icon name="edit" className="h-4 w-4 shrink-0 text-muted-foreground/70" />
       </Link>

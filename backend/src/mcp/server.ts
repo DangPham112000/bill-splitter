@@ -6,6 +6,7 @@ import {
   EXPENSE_CATEGORIES,
   SPLIT_METHODS,
   formatAmount,
+  isCurrencyCode,
   nameMatches,
   normalizeName,
   parseAmount,
@@ -14,7 +15,12 @@ import type { Context } from '../auth.js';
 import { findUser } from '../coreUsers.js';
 import { eventUrl } from '../eventManager.js';
 import { roleOf } from '../permissions.js';
-import { DeviceModel, SplitterModel, TransactionModel } from '../models/index.js';
+import {
+  DeviceModel,
+  SplitterModel,
+  TransactionModel,
+  settlementCurrencyOf,
+} from '../models/index.js';
 import { resolvers } from '../graphql/resolvers.js';
 import {
   activeMembers,
@@ -28,10 +34,18 @@ import {
   findDuplicateExpenses,
   liveTransactions,
   membersById,
+  moneyOf,
   myMember,
   today as todayDate,
   transactionResolvers,
 } from '../graphql/transactions.js';
+import {
+  isEstimated,
+  resolveMoney,
+  type Money,
+  type MoneyInput,
+  type Original,
+} from '../graphql/enteredMoney.js';
 import {
   findDuplicatePersonalExpenses,
   findOwnExpense,
@@ -99,7 +113,18 @@ const amount = () =>
   z
     .union([z.number(), z.string()])
     .describe(
-      'Amount in the splitter currency, as a number of whole units (300000 for 300.000 ₫, 120.5 for 120,50 ฿) or as people write it ("300k", "1.2tr", "300.000")',
+      'Amount in the currency it was paid in, as a number of whole units (300000 for 300.000 ₫, 120.5 for 120,50 ฿) or as people write it ("300k", "1.2tr", "300.000")',
+    );
+const currency = () =>
+  z
+    .string()
+    .length(3)
+    .describe("ISO 4217 code of what was paid, e.g. CNY. Default: the splitter's currency");
+const exactAmount = () =>
+  z
+    .union([z.number(), z.string()])
+    .describe(
+      'Only when paid in another currency than the settlement currency: the exact amount charged in the settlement currency, fees included. Leave it out if not known yet; it is then estimated from the daily rate',
     );
 const memberRef = () =>
   z
@@ -122,7 +147,9 @@ const split = () =>
           z.object({
             member: memberRef(),
             shares: z.number().int().min(1).optional().describe('For the shares method'),
-            amount: amount().optional().describe('For the exact method'),
+            amount: amount()
+              .optional()
+              .describe('For the exact method, in the currency the expense was paid in'),
           }),
         )
         .min(1)
@@ -148,6 +175,70 @@ function toAmount(value: string | number, currency: string): number {
   return parsed;
 }
 
+function toCurrency(value: string): string {
+  const code = value.trim().toUpperCase();
+  if (!isCurrencyCode(code)) throw new ToolInputError(`"${value}" is not a currency code.`);
+  return code;
+}
+
+interface MoneyArgs {
+  amount?: string | number;
+  currency?: string;
+  exactAmount?: string | number | null;
+}
+
+const NO_EXACT_AMOUNT =
+  'exactAmount is only for an expense paid in another currency than the settlement currency. Use amount.';
+
+/** The money of a new expense: "10" and "CNY" as the GraphQL amount and original. */
+function newMoney(args: MoneyArgs & { amount: string | number }, splitter: SplitterDoc) {
+  const settlement = settlementCurrencyOf(splitter);
+  const entry = args.currency ? toCurrency(args.currency) : splitter.currency;
+  const value = toAmount(args.amount, entry);
+  if (entry === settlement) {
+    if (args.exactAmount != null) throw new ToolInputError(NO_EXACT_AMOUNT);
+    return { entry, input: { amount: value } as MoneyInput };
+  }
+  const input: MoneyInput = {
+    amount: args.exactAmount == null ? null : toAmount(args.exactAmount, settlement),
+    original: { currency: entry, amount: value },
+  };
+  return { entry, input };
+}
+
+const entryCurrency = (expense: { original?: Original | null }, splitter: SplitterDoc) =>
+  expense.original?.currency ?? settlementCurrencyOf(splitter);
+
+/** The money part of an update. Empty when none of it changes. */
+function moneyChange(
+  args: MoneyArgs,
+  splitter: SplitterDoc,
+  existing: { original?: Original | null },
+): MoneyInput {
+  if (args.amount !== undefined) {
+    const { input } = newMoney(
+      {
+        ...args,
+        amount: args.amount,
+        currency: args.currency ?? entryCurrency(existing, splitter),
+      },
+      splitter,
+    );
+    // Undefined keeps the exact amount when the amount paid turns out to be the same.
+    if (input.original && args.exactAmount === undefined) return { original: input.original };
+    return { original: null, ...input };
+  }
+  if (args.currency !== undefined) {
+    throw new ToolInputError('Give the amount too when changing the currency.');
+  }
+  if (args.exactAmount === undefined) return {};
+  if (!existing.original) throw new ToolInputError(NO_EXACT_AMOUNT);
+  return {
+    amount:
+      args.exactAmount === null ? null : toAmount(args.exactAmount, settlementCurrencyOf(splitter)),
+  };
+}
+
 const money = (value: number, currency: string) => formatAmount(value, currency);
 
 /** A member by id or name: "me", an exact id, the same name ignoring accents, or one match. */
@@ -169,6 +260,22 @@ function findMember(members: MemberDoc[], ref: string, me: MemberDoc | null): Me
   );
 }
 
+/** An amount to quote, plus what was paid when that was in another currency. */
+const presentMoney = (expense: Parameters<typeof moneyOf>[0], currency: string) => {
+  const { amount, original }: Money = moneyOf(expense);
+  return {
+    amount,
+    amountText: money(amount, currency),
+    ...(original && {
+      paid: { currency: original.currency, amountText: money(original.amount, original.currency) },
+      estimated: isEstimated({ original }),
+      ...(original.rate && {
+        rate: `1 ${original.currency} = ${original.rate.toPrecision(6)} ${currency} (${formatDay(original.rateDate)})`,
+      }),
+    }),
+  };
+};
+
 const presentMember = (m: MemberDoc, me: MemberDoc | null) => ({
   id: m._id.toString(),
   name: m.displayName,
@@ -189,6 +296,7 @@ async function presentSplitterSummary(splitter: SplitterDoc, context: Context) {
     ...(splitter.coverEmoji && { coverEmoji: splitter.coverEmoji }),
     type: splitter.type,
     currency: splitter.currency,
+    settlementCurrency: settlementCurrencyOf(splitter),
     status: splitter.status,
     ...(splitter.startDate && { startDate: formatDay(splitter.startDate) }),
     ...(splitter.endDate && { endDate: formatDay(splitter.endDate) }),
@@ -223,15 +331,14 @@ async function presentExpenses(
   ]);
   const name = (id: mongoose.Types.ObjectId | null | undefined) =>
     id ? (members.get(id.toString())?.displayName ?? 'Removed member') : null;
-  const currency = splitter.currency;
+  const currency = settlementCurrencyOf(splitter);
   return transactions.map((t) => {
     const edit = editRight(splitter, t, me, role, context);
     return {
       id: t._id.toString(),
       type: t.type,
       description: t.description,
-      amount: t.amount,
-      amountText: money(t.amount, currency),
+      ...presentMoney(t, currency),
       date: formatDay(t.date),
       ...(t.category && { category: t.category }),
       ...(t.note && { note: t.note }),
@@ -243,6 +350,8 @@ async function presentExpenses(
           participants: t.split.participants.map((p) => ({
             name: name(p.memberId),
             amountText: money(p.amount, currency),
+            ...(p.originalAmount != null &&
+              t.original && { paidText: money(p.originalAmount, t.original.currency) }),
             ...(p.shares && { shares: p.shares }),
           })),
         },
@@ -259,8 +368,7 @@ async function presentExpenses(
 const presentPersonalExpense = (e: PersonalExpenseDoc, currency: string) => ({
   id: e._id.toString(),
   description: e.description,
-  amount: e.amount,
-  amountText: money(e.amount, currency),
+  ...presentMoney(e, currency),
   date: formatDay(e.date),
   ...(e.category && { category: e.category }),
   ...(e.note && { note: e.note }),
@@ -332,7 +440,8 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
       instructions: [
         `Bill Splitter of ${user?.name ?? 'the user'}${user?.email ? ` (${user.email})` : ''}: shared expenses for trips, parties and projects, and who pays whom at the end.`,
         `Current time: ${now.toISOString()} (${new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(now)} in ${timeZone}). "Today" is ${today}. Dates are YYYY-MM-DD.`,
-        'Each splitter has one currency (VND unless chosen otherwise when creating it). Send amounts as people write them ("300k", "1.2tr", 300000); results give integer minor units plus amountText to quote.',
+        'Send amounts as people write them ("300k", "1.2tr", 300000); results give integer minor units plus amountText to quote.',
+        "A splitter's currency is only the default for new expenses; pass currency when something was paid in another one (10 tệ is CNY). Balances and transfers are in its settlementCurrency (VND). An expense paid in another currency gets an estimated amount from the daily rate (estimated=true); say it is an estimate. When the user knows what their bank or card really charged, fees included, save it with exactAmount. Never convert amounts yourself.",
         "You act as the user's own member in each splitter (the name linked to their account). A splitter they only joined on a phone without signing in is not visible here: ask them to open it in the app and link their account.",
         'Roles: the admin (creator) adds members and can change any expense; treasurers can change any expense and add expenses paid by someone else; other members add expenses they paid and change only the ones they added themselves, in the app or through this agent. get_splitter shows canEdit and where each expense was added.',
         'add_expense uses the same defaults as the app form: paid by the user, split equally between every member, today, the splitter currency. Ask only for what the user did not say.',
@@ -381,7 +490,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
     },
     tool(async ({ splitterId, expenseLimit }: { splitterId: string; expenseLimit?: number }) => {
       const splitter = await readableSplitter(splitterId, context);
-      const currency = splitter.currency;
+      const currency = settlementCurrencyOf(splitter);
       const [summary, members, me, transactions, balances, settlement] = await Promise.all([
         presentSplitterSummary(splitter, context),
         activeMembers(splitter._id),
@@ -450,7 +559,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
           .length(3)
           .optional()
           .describe(
-            'ISO 4217 code such as VND, THB, CNY (default VND). Can be changed in the app only while there are no expenses',
+            'ISO 4217 code preselected for new expenses, such as VND, THB, CNY (default VND). Each expense can use another; balances are in VND either way',
           ),
         hasInitialFund: z
           .boolean()
@@ -548,6 +657,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: splitterId(),
         description: z.string().min(1).max(200),
         amount: amount(),
+        currency: currency().optional(),
         date: day().optional().describe('Default: today'),
       },
       annotations: { readOnlyHint: true },
@@ -557,11 +667,15 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: string;
         description: string;
         amount: string | number;
+        currency?: string;
         date?: string;
       }) => {
         const splitter = await readableSplitter(args.splitterId, context);
+        const { input } = newMoney(args, splitter);
         const found = await findDuplicateExpenses(splitter._id, {
-          amount: toAmount(args.amount, splitter.currency),
+          // Compared as paid, so another currency needs no rate here.
+          amount: input.amount ?? 0,
+          original: input.original ?? undefined,
           description: args.description,
           date: args.date,
         });
@@ -583,6 +697,8 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: splitterId(),
         description: z.string().min(1).max(200).describe('What it was for, e.g. "Ăn tối"'),
         amount: amount(),
+        currency: currency().optional(),
+        exactAmount: exactAmount().optional(),
         date: day().optional().describe('Default: today'),
         category: category().optional(),
         note: z.string().max(1000).optional(),
@@ -604,6 +720,8 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: string;
         description: string;
         amount: string | number;
+        currency?: string;
+        exactAmount?: string | number;
         date?: string;
         category?: string;
         note?: string;
@@ -613,14 +731,13 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         allowDuplicate?: boolean;
       }) => {
         const splitter = await readableSplitter(args.splitterId, context);
-        const currency = splitter.currency;
         const [members, me] = await Promise.all([
           activeMembers(splitter._id),
           myMember(splitter, context),
         ]);
-        const value = toAmount(args.amount, currency);
+        const { entry, input: money } = newMoney(args, splitter);
         const input = {
-          amount: value,
+          ...money,
           description: args.description,
           date: args.date ?? null,
           category: args.category ?? null,
@@ -630,11 +747,15 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
             args.paidBy && !args.paidFromFund
               ? findMember(members, args.paidBy, me)._id.toString()
               : null,
-          split: toSplitInput(args.split, members, me, currency),
+          split: toSplitInput(args.split, members, me, entry),
         };
 
         if (!args.allowDuplicate) {
-          const found = await findDuplicateExpenses(splitter._id, input);
+          const found = await findDuplicateExpenses(splitter._id, {
+            description: input.description,
+            date: input.date,
+            ...(await resolveMoney(splitter, money)),
+          });
           if (found.length) {
             return { created: false, ...(await duplicateReport(splitter, found, context)) };
           }
@@ -663,6 +784,15 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         expenseId: z.string().describe('Expense id, from get_splitter'),
         description: z.string().min(1).max(200).optional(),
         amount: amount().optional(),
+        currency: currency()
+          .optional()
+          .describe('ISO 4217 code of the new amount. Default: the currency the expense is in'),
+        exactAmount: exactAmount()
+          .nullable()
+          .optional()
+          .describe(
+            'The exact amount charged in the settlement currency, fees included; replaces the estimate. null estimates it again from the daily rate',
+          ),
         date: day().optional(),
         category: category().nullable().optional().describe('null clears it'),
         note: z.string().max(1000).nullable().optional().describe('null clears it'),
@@ -682,6 +812,8 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         expenseId: string;
         description?: string;
         amount?: string | number;
+        currency?: string;
+        exactAmount?: string | number | null;
         date?: string;
         category?: string | null;
         note?: string | null;
@@ -704,7 +836,6 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
             throw notFound;
           },
         );
-        const currency = splitter.currency;
         const [members, me] = await Promise.all([
           activeMembers(splitter._id),
           myMember(splitter, context),
@@ -712,7 +843,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
 
         const input = {
           ...(args.description !== undefined && { description: args.description }),
-          ...(args.amount !== undefined && { amount: toAmount(args.amount, currency) }),
+          ...moneyChange(args, splitter, existing),
           ...(args.date !== undefined && { date: args.date }),
           ...(args.category !== undefined && { category: args.category }),
           ...(args.note !== undefined && { note: args.note }),
@@ -720,16 +851,25 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
           ...(args.paidBy !== undefined && {
             paidByMemberId: findMember(members, args.paidBy, me)._id.toString(),
           }),
-          ...(args.split && { split: toSplitInput(args.split, members, me, currency) }),
+          ...(args.split && {
+            split: toSplitInput(
+              args.split,
+              members,
+              me,
+              args.amount !== undefined && args.currency
+                ? toCurrency(args.currency)
+                : entryCurrency(existing, splitter),
+            ),
+          }),
         };
 
         const looksChanged =
-          input.amount !== undefined || input.description !== undefined || input.date !== undefined;
+          args.amount !== undefined || input.description !== undefined || input.date !== undefined;
         if (looksChanged && !args.allowDuplicate) {
           const found = await findDuplicateExpenses(
             splitter._id,
             {
-              amount: input.amount ?? existing.amount,
+              ...(await resolveMoney(splitter, input, moneyOf(existing))),
               description: input.description ?? existing.description,
               date: input.date ?? formatDay(existing.date),
             },
@@ -760,7 +900,7 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
     },
     tool(async ({ splitterId }: { splitterId: string }) => {
       const splitter = await readableSplitter(splitterId, context);
-      const currency = splitter.currency;
+      const currency = settlementCurrencyOf(splitter);
       const spending = await mySpending(splitter, context);
       if (!spending) throw new ToolInputError('The user has not joined this splitter.');
       return {
@@ -791,6 +931,8 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: splitterId(),
         description: z.string().min(1).max(200).describe('What it was for, e.g. "Quà lưu niệm"'),
         amount: amount(),
+        currency: currency().optional(),
+        exactAmount: exactAmount().optional(),
         date: day().optional().describe('Default: today'),
         category: category().optional(),
         note: z.string().max(1000).optional(),
@@ -802,15 +944,18 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         splitterId: string;
         description: string;
         amount: string | number;
+        currency?: string;
+        exactAmount?: string | number;
         date?: string;
         category?: string;
         note?: string;
         allowDuplicate?: boolean;
       }) => {
         const splitter = await readableSplitter(args.splitterId, context);
-        const currency = splitter.currency;
+        const currency = settlementCurrencyOf(splitter);
+        const money = newMoney(args, splitter).input;
         const input = {
-          amount: toAmount(args.amount, currency),
+          ...money,
           description: args.description,
           date: args.date ?? null,
           category: args.category ?? null,
@@ -819,7 +964,11 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         if (!args.allowDuplicate) {
           const found = await findDuplicatePersonalExpenses(
             splitter,
-            { ...input, date: parseDay(input.date, 'date') ?? todayDate() },
+            {
+              description: input.description,
+              ...(await resolveMoney(splitter, money)),
+              date: parseDay(input.date, 'date') ?? todayDate(),
+            },
             context,
           );
           if (found.length) {
@@ -850,6 +999,15 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         expenseId: z.string().describe('Personal expense id, from get_my_spending'),
         description: z.string().min(1).max(200).optional(),
         amount: amount().optional(),
+        currency: currency()
+          .optional()
+          .describe('ISO 4217 code of the new amount. Default: the currency the expense is in'),
+        exactAmount: exactAmount()
+          .nullable()
+          .optional()
+          .describe(
+            'The exact amount charged in the settlement currency, fees included; replaces the estimate. null estimates it again from the daily rate',
+          ),
         date: day().optional(),
         category: category().nullable().optional().describe('null clears it'),
         note: z.string().max(1000).nullable().optional().describe('null clears it'),
@@ -862,27 +1020,29 @@ export async function createMcpServer(context: Context): Promise<McpServer> {
         expenseId: string;
         description?: string;
         amount?: string | number;
+        currency?: string;
+        exactAmount?: string | number | null;
         date?: string;
         category?: string | null;
         note?: string | null;
         allowDuplicate?: boolean;
       }) => {
         const { expense: existing, splitter } = await findOwnExpense(args.expenseId, context);
-        const currency = splitter.currency;
+        const currency = settlementCurrencyOf(splitter);
         const input = {
           ...(args.description !== undefined && { description: args.description }),
-          ...(args.amount !== undefined && { amount: toAmount(args.amount, currency) }),
+          ...moneyChange(args, splitter, existing),
           ...(args.date !== undefined && { date: args.date }),
           ...(args.category !== undefined && { category: args.category }),
           ...(args.note !== undefined && { note: args.note }),
         };
         const looksChanged =
-          input.amount !== undefined || input.description !== undefined || input.date !== undefined;
+          args.amount !== undefined || input.description !== undefined || input.date !== undefined;
         if (looksChanged && !args.allowDuplicate) {
           const found = await findDuplicatePersonalExpenses(
             splitter,
             {
-              amount: input.amount ?? existing.amount,
+              ...(await resolveMoney(splitter, input, moneyOf(existing))),
               description: input.description ?? existing.description,
               date: parseDay(input.date, 'date') ?? existing.date,
             },

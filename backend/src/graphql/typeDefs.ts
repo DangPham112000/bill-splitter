@@ -83,8 +83,10 @@ export const typeDefs = `#graphql
     "Calendar dates as YYYY-MM-DD."
     startDate: String
     endDate: String
-    "ISO 4217 code every amount in this splitter is in."
+    "ISO 4217 code preselected for new expenses. Each expense can use another one."
     currency: String!
+    "ISO 4217 code every amount, balance and transfer is in. Fixed at creation: VND."
+    settlementCurrency: String!
     hasInitialFund: Boolean!
     status: SplitterStatus!
     "Secret part of the join link /join/<inviteToken>. Only the admin sees it."
@@ -152,12 +154,34 @@ export const typeDefs = `#graphql
   """
   type PersonalExpense {
     id: ID!
-    "In the splitter currency's minor unit."
+    "In the settlement currency's minor unit."
     amount: Float!
+    "What was paid, when it was in another currency."
+    original: OriginalAmount
+    "True while amount was converted with a daily rate and nobody has entered the exact one."
+    estimated: Boolean!
     description: String!
     category: String
     note: String
     "YYYY-MM-DD"
+    date: String!
+  }
+
+  "What was paid in a currency other than the settlement currency."
+  type OriginalAmount {
+    currency: String!
+    "In that currency's minor unit."
+    amount: Float!
+    "Settlement currency per one unit of it. Only while the converted amount is an estimate."
+    rate: Float
+    "YYYY-MM-DD the rate was published."
+    rateDate: String
+  }
+
+  type ExchangeRate {
+    "How many units of the target currency one unit is worth, e.g. 3891.05 for CNY to VND."
+    rate: Float!
+    "YYYY-MM-DD the rate was published."
     date: String!
   }
 
@@ -180,6 +204,8 @@ export const typeDefs = `#graphql
     shares: Int
     "What this member's part comes to."
     amount: Float!
+    "What was typed for them in an exact split of an expense paid in another currency."
+    originalAmount: Float
   }
 
   type Split {
@@ -188,13 +214,17 @@ export const typeDefs = `#graphql
   }
 
   """
-  One movement of money. Amounts are whole numbers in the splitter currency's minor unit (dong for
+  One movement of money. Amounts are whole numbers in the settlement currency's minor unit (dong for
   VND), sent as Float because GraphQL's Int stops at about 2.1 billion.
   """
   type Transaction {
     id: ID!
     type: TransactionType!
     amount: Float!
+    "What was paid, when it was in another currency."
+    original: OriginalAmount
+    "True while amount was converted with a daily rate and nobody has entered the exact one."
+    estimated: Boolean!
     description: String!
     "food, transport, lodging, activities, shopping or other."
     category: String
@@ -290,7 +320,7 @@ export const typeDefs = `#graphql
     memberId: ID!
     "For the shares method, at least 1."
     shares: Int
-    "For the exact method."
+    "For the exact method, in the currency the expense was paid in (original.currency if given)."
     amount: Float
   }
 
@@ -299,9 +329,22 @@ export const typeDefs = `#graphql
     participants: [SplitParticipantInput!]!
   }
 
-  input AddExpenseInput {
-    "Greater than 0, in the splitter currency's minor unit."
+  "An amount in a currency other than the splitter's settlement currency."
+  input OriginalAmountInput {
+    "ISO 4217 code."
+    currency: String!
+    "Greater than 0, in that currency's minor unit."
     amount: Float!
+  }
+
+  input AddExpenseInput {
+    """
+    In the splitter's settlement currency's minor unit, greater than 0. With original: the exact
+    amount it came to, fees included; leave it out to estimate it from today's rate.
+    """
+    amount: Float
+    "What was paid, when it was in another currency."
+    original: OriginalAmountInput
     description: String!
     "YYYY-MM-DD; today in Vietnam when left out."
     date: String
@@ -316,7 +359,14 @@ export const typeDefs = `#graphql
 
   "Fields left out keep their value. Same rules and units as AddExpenseInput."
   input UpdateExpenseInput {
+    """
+    In the settlement currency. On an expense with original this is the exact amount, which ends
+    the estimate; null estimates it again from today's rate. Left out, it stays as it is, unless
+    original changes, which estimates it again.
+    """
     amount: Float
+    "Null: it was paid in the settlement currency after all; amount is then needed."
+    original: OriginalAmountInput
     description: String
     "YYYY-MM-DD."
     date: String
@@ -333,7 +383,13 @@ export const typeDefs = `#graphql
 
   "Same rules and units as AddExpenseInput, with nobody to split with."
   input AddPersonalExpenseInput {
-    amount: Float!
+    """
+    In the splitter's settlement currency's minor unit, greater than 0. With original: the exact
+    amount it came to, fees included; leave it out to estimate it from today's rate.
+    """
+    amount: Float
+    "What was paid, when it was in another currency."
+    original: OriginalAmountInput
     description: String!
     "YYYY-MM-DD; today in Vietnam when left out."
     date: String
@@ -343,7 +399,14 @@ export const typeDefs = `#graphql
 
   "Fields left out keep their value; null clears category and note."
   input UpdatePersonalExpenseInput {
+    """
+    In the settlement currency. On an expense with original this is the exact amount, which ends
+    the estimate; null estimates it again from today's rate. Left out, it stays as it is, unless
+    original changes, which estimates it again.
+    """
     amount: Float
+    "Null: it was paid in the settlement currency after all; amount is then needed."
+    original: OriginalAmountInput
     description: String
     date: String
     category: String
@@ -456,7 +519,7 @@ export const typeDefs = `#graphql
     startDate: String
     "YYYY-MM-DD, not before startDate"
     endDate: String
-    "ISO 4217 code, VND when left out. Can be changed only while there are no amounts in the splitter."
+    "ISO 4217 code, VND when left out. Preselected for new expenses; it can change at any time."
     currency: String
     hasInitialFund: Boolean
     "The admin's own display name in this splitter."
@@ -492,6 +555,12 @@ export const typeDefs = `#graphql
     health: Health!
     "Null when the request is not signed in. Sign-in is optional."
     me: Me
+    """
+    Today's rate between two ISO 4217 currencies, or the last known one while the provider is down
+    (DAN-111). Null when there is none. From exchangerate-api.com, which asks for a link wherever
+    its rates are shown.
+    """
+    exchangeRate(from: String!, to: String!): ExchangeRate
     """
     Splitters the signed-in user created or is linked to, plus those joined through the link on
     this device (X-Device-Id), signed in or not (DAN-39). Newest first.

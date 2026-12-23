@@ -47,3 +47,35 @@ export function splitEqually(total: number, count: number): number[] {
     Array.from({ length: count }, () => 1),
   );
 }
+
+/**
+ * Convert minor units of one currency into minor units of another, rounded to a whole unit.
+ * `rate` is how much one major unit of `from` is worth in major units of `to`: 3891.05 for
+ * CNY → VND, so 10,00 ¥ (1000) becomes 38.911 ₫. Used by the form's preview and the server alike.
+ */
+export function convertAmount(amount: number, from: string, to: string, rate: number): number {
+  return Math.round(amount * rate * 10 ** (currencyDecimals(to) - currencyDecimals(from)));
+}
+
+/** The same number typed in another currency: "10" stays "10" when dong become yuan. */
+export function rescaleAmount(amount: number, from: string, to: string): number {
+  return convertAmount(amount, from, to, 1);
+}
+
+/**
+ * Divide `total` in proportion to `weights` (zero allowed), summing exactly to `total`. Leftover
+ * minor units go one each to the earliest entries with a weight. BigInt, because a large dong
+ * total times a weight in fen does not fit in a safe integer.
+ */
+export function allocate(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, b) => a + BigInt(b), 0n);
+  if (sum <= 0n) throw new RangeError('Weights must add up to more than 0');
+  const parts = weights.map((w) => Number((BigInt(total) * BigInt(w)) / sum));
+  let remainder = total - parts.reduce((a, b) => a + b, 0);
+  for (let i = 0; remainder > 0; i = (i + 1) % parts.length) {
+    if (weights[i] === 0) continue;
+    parts[i]++;
+    remainder--;
+  }
+  return parts;
+}

@@ -10,33 +10,47 @@ Device (global, keyed by deviceId) ┘  createdByDeviceId / AuditLog.deviceId / 
 
 ## Money and currencies
 
-Each splitter has one currency, chosen when it is created. VND is the default; a Bangkok trip can use THB and a trip to China CNY. Any ISO 4217 code is accepted.
+Two currencies matter in a splitter:
+
+- `currency` is only what the form picks first for a new expense: THB for a Bangkok trip, CNY for a trip to China, VND unless chosen otherwise. The admin can change it at any time, and each expense can use any ISO 4217 currency.
+- `settlementCurrency` is what every stored `amount`, balance and transfer is in. It is VND, set when the splitter is created, and never changes. Splitters from before the field existed settle in their `currency`; read it with `settlementCurrencyOf()`. `updateSplitter` writes it down before the first change of `currency`.
 
 Every amount is an **integer in that currency's minor unit**: dong for VND (no decimals), satang for THB, fen for CNY. So 150,000 ₫ is stored as `150000` and 120.50 ฿ as `12050`. `currencyDecimals()` in [`shared/src/money.ts`](../shared/src/money.ts) gives the number of decimals for display and input. Validators reject anything that is not a safe non-negative integer, so no floats are ever stored. When a total has to be divided, use `splitEqually` / `splitByWeights`, which hand the leftover minor units to the first participants so the parts always add up to the total.
 
 On screen, amounts use the Vietnamese number style in every currency: `formatAmount()` in [`shared/src/amountFormat.ts`](../shared/src/amountFormat.ts) turns `1250000` into `1.250.000 ₫` and `12050` THB into `120,50 ฿`, and `parseAmount()` reads what people type, including shorthands such as `50k` and `1.2tr`.
 
-A transaction paid in another currency (say 500 ฿ on a trip tracked in VND) keeps what was actually paid in `original` and stores the converted figure in `amount`. Balances and settlement only ever use `amount`, so they stay in one currency; the exchange rate is implied by the two numbers.
+An expense paid in another currency (10 ¥ on a trip settled in VND) keeps what was paid in `original` and its cost in the settlement currency in `amount`. Balances and settlement only ever use `amount`.
+
+**Estimated, then exact (DAN-111 to DAN-113).** What the bank really charges, fees included, is known only later. Until then `amount` is an estimate from the day's rate, and `original.rate` and `original.rateDate` record that rate. Entering the exact amount replaces `amount` and drops both, so `original.rate` being there is what "estimated" means. In the API:
+
+- `original` without `amount`: estimate it. With `amount`: it is exact.
+- On update, leaving both out keeps what is stored, a changed `original` estimates again, `amount: null` goes back to an estimate, and `original: null` means it was paid in the settlement currency.
+- With no rate available, `amount` is required.
+
+The rules are in `resolveMoney()` in [`backend/src/graphql/enteredMoney.ts`](../backend/src/graphql/enteredMoney.ts), shared by group and personal expenses. A stored estimate does not follow later rates.
+
+**Rates.** [`backend/src/exchangeRates.ts`](../backend/src/exchangeRates.ts) reads open.er-api.com (free, no key, lists VND) about once a day and keeps the latest answer in the `ExchangeRates` collection, one document per base currency (`base`, `rates`, `publishedAt`, `nextUpdateAt`). If the provider is down the last known rates are used, with their date shown. Its terms ask for the link the form shows next to the rate.
 
 ## Splitter
 
 A trip, party or project that people join.
 
-| Field                  | Type                                      | Notes                                            |
-| ---------------------- | ----------------------------------------- | ------------------------------------------------ |
-| `name`                 | string                                    | Required, up to 100 characters                   |
-| `description`          | string                                    | Optional, up to 1000 characters                  |
-| `type`                 | `trip` \| `party` \| `project` \| `other` | Default `trip`                                   |
-| `coverEmoji`           | string                                    | Optional, shown on the splitter's card           |
-| `startDate`, `endDate` | Date                                      | Optional; `endDate` cannot be before `startDate` |
-| `currency`             | ISO 4217 code                             | Default `VND`; all balances use it               |
-| `inviteToken`          | string                                    | Secret part of the join link; unique             |
-| `joiningEnabled`       | boolean                                   | Default `true`; the admin can turn the link off  |
-| `hasInitialFund`       | boolean                                   | Whether the group pools money up front           |
-| `status`               | `open` \| `locked`                        | Locked splitters accept no new transactions      |
-| `adminUserId`          | string                                    | Clerk user id of the signed-in creator           |
-| `linkedEvent`          | `{ app, id }`                             | Event Manager event it is for (DAN-96)           |
-| `requestedEventId`     | string                                    | Event an AI agent linked it to, not yet checked  |
+| Field                  | Type                                      | Notes                                             |
+| ---------------------- | ----------------------------------------- | ------------------------------------------------- |
+| `name`                 | string                                    | Required, up to 100 characters                    |
+| `description`          | string                                    | Optional, up to 1000 characters                   |
+| `type`                 | `trip` \| `party` \| `project` \| `other` | Default `trip`                                    |
+| `coverEmoji`           | string                                    | Optional, shown on the splitter's card            |
+| `startDate`, `endDate` | Date                                      | Optional; `endDate` cannot be before `startDate`  |
+| `currency`             | ISO 4217 code                             | Default `VND`; picked first for new expenses      |
+| `settlementCurrency`   | ISO 4217 code                             | `VND`; amounts and balances use it, never changes |
+| `inviteToken`          | string                                    | Secret part of the join link; unique              |
+| `joiningEnabled`       | boolean                                   | Default `true`; the admin can turn the link off   |
+| `hasInitialFund`       | boolean                                   | Whether the group pools money up front            |
+| `status`               | `open` \| `locked`                        | Locked splitters accept no new transactions       |
+| `adminUserId`          | string                                    | Clerk user id of the signed-in creator            |
+| `linkedEvent`          | `{ app, id }`                             | Event Manager event it is for (DAN-96)            |
+| `requestedEventId`     | string                                    | Event an AI agent linked it to, not yet checked   |
 
 Indexes: `inviteToken` (unique), `adminUserId + createdAt`, `linkedEvent.app + linkedEvent.id` (unique: one splitter per event).
 
@@ -131,21 +145,21 @@ Indexes: `splitterId + deviceId + memberId` (unique), `splitterId + deviceId + l
 
 One movement of money in a splitter.
 
-| Field                     | Type                         | Notes                                                |
-| ------------------------- | ---------------------------- | ---------------------------------------------------- |
-| `splitterId`              | ObjectId → Splitter          |                                                      |
-| `type`                    | see below                    |                                                      |
-| `amount`                  | integer, minor units         | Greater than 0, in the splitter's currency           |
-| `original`                | `{ currency, amount }`       | Optional: what was actually paid in another currency |
-| `description`, `category` | string                       | Optional                                             |
-| `date`                    | Date                         | When it happened (defaults to now)                   |
-| `paidByMemberId`          | ObjectId → Member            | Who handed over the money                            |
-| `receivedByMemberId`      | ObjectId → Member            | Who got the money                                    |
-| `paidFromFund`            | boolean                      | Expense paid from the initial fund                   |
-| `split`                   | `{ method, participants[] }` | Who shares an expense or income                      |
-| `createdByMemberId`       | ObjectId → Member            |                                                      |
-| `createdByDeviceId`       | string → Device              | Edit rights are bound to this device (see below)     |
-| `deletedAt`               | Date \| null                 | Soft delete                                          |
+| Field                     | Type                                   | Notes                                                                         |
+| ------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |
+| `splitterId`              | ObjectId → Splitter                    |                                                                               |
+| `type`                    | see below                              |                                                                               |
+| `amount`                  | integer, minor units                   | Greater than 0, in the settlement currency                                    |
+| `original`                | `{ currency, amount, rate, rateDate }` | Only when paid in another currency; `rate` only while `amount` is an estimate |
+| `description`, `category` | string                                 | Optional                                                                      |
+| `date`                    | Date                                   | When it happened (defaults to now)                                            |
+| `paidByMemberId`          | ObjectId → Member                      | Who handed over the money                                                     |
+| `receivedByMemberId`      | ObjectId → Member                      | Who got the money                                                             |
+| `paidFromFund`            | boolean                                | Expense paid from the initial fund                                            |
+| `split`                   | `{ method, participants[] }`           | Who shares an expense or income                                               |
+| `createdByMemberId`       | ObjectId → Member                      |                                                                               |
+| `createdByDeviceId`       | string → Device                        | Edit rights are bound to this device (see below)                              |
+| `deletedAt`               | Date \| null                           | Soft delete                                                                   |
 
 Rules per type, enforced on validation:
 
@@ -156,7 +170,7 @@ Rules per type, enforced on validation:
 | `fund_contribution` | `paidByMemberId`                       | the fund                                | none     |
 | `transfer`          | `paidByMemberId`                       | `receivedByMemberId` (different member) | none     |
 
-**Split.** `method` is `equal`, `exact` or `shares`. Each participant stores `memberId`, the resolved `amount`, and `shares` for the `shares` method. Amounts are stored for every method so balances never redo the rounding; they must add up exactly to the transaction `amount`, and a member appears at most once.
+**Split.** `method` is `equal`, `exact` or `shares`. Each participant stores `memberId`, the resolved `amount`, and `shares` for the `shares` method. Amounts are stored for every method so balances never redo the rounding; they must add up exactly to the transaction `amount`, and a member appears at most once. An `exact` split of an expense paid in another currency is typed in that currency: it is kept in `originalAmount`, and `amount` is worked out from it in proportion, again whenever the total changes.
 
 The split is worked out by `splitAmount()` in [`shared/src/split.ts`](../shared/src/split.ts), which the expense form also runs for its live preview. `equal` and `shares` round down and hand the leftover minor units out one each, the payer first (when they share the cost), then in member order: 100.000 ₫ / 3 paid by the second member is 33.333 + 33.334 + 33.333. `exact` takes the typed amounts, which must add up to the total.
 
@@ -185,7 +199,8 @@ Something a member bought just for themselves on a trip (DAN-135). It is a colle
 | `memberId`                        | ObjectId → Member    | The name it was added under                                         |
 | `userId`                          | string \| null       | The owner's Clerk user id; null when added without a linked account |
 | `createdByDeviceId`               | string → Device      |                                                                     |
-| `amount`                          | integer, minor units | Greater than 0, in the splitter's currency                          |
+| `amount`                          | integer, minor units | Greater than 0, in the settlement currency                          |
+| `original`                        | as on a transaction  | Only when paid in another currency                                  |
 | `description`, `category`, `note` | string               | Same rules as an expense                                            |
 | `date`                            | Date                 |                                                                     |
 | `deletedAt`                       | Date \| null         | Soft delete, for Undo                                               |
@@ -198,7 +213,7 @@ Indexes: `splitterId + userId + date`, `splitterId + memberId + createdByDeviceI
 - Otherwise: only what was added on this device, under the name it uses now, without an account.
 - When the linked account opens the splitter on a device, what that device added under the same name while signed out moves to the account. Entries from other devices do not, since someone else may have added them.
 
-Anyone else's id answers `NOT_FOUND`, as if it did not exist. Changes are not written to the AuditLog, which is the group's history. Personal expenses stay editable on a locked splitter. Removing a member does not check them (that would tell the admin they exist). They do stop the splitter's currency from changing, with the same message as transactions.
+Anyone else's id answers `NOT_FOUND`, as if it did not exist. Changes are not written to the AuditLog, which is the group's history. Personal expenses stay editable on a locked splitter. Removing a member does not check them (that would tell the admin they exist).
 
 **What the trip cost me.** `Splitter.mySpending` adds the caller's personal expenses to their part of the group's expenses, in total and by category. Computed on every read, like balances.
 

@@ -23,6 +23,15 @@ import {
   type Transaction,
 } from '../models/index.js';
 import {
+  convertShares,
+  enteredAmount,
+  isEstimated,
+  resolveMoney,
+  type Money,
+  type MoneyInput,
+  type Original,
+} from './enteredMoney.js';
+import {
   activeMembers,
   badInput,
   findReadable,
@@ -42,18 +51,19 @@ interface SplitInput {
 
 /** What a group expense and a personal one (DAN-135) have in common. */
 export interface ExpenseDetailsInput {
-  amount: number;
   description: string;
   date?: string | null;
   category?: string | null;
   note?: string | null;
 }
 
-interface AddExpenseInput extends ExpenseDetailsInput {
+interface ExpenseInput extends ExpenseDetailsInput {
   paidByMemberId?: string | null;
   paidFromFund?: boolean | null;
   split: SplitInput;
 }
+
+type AddExpenseInput = ExpenseInput & MoneyInput;
 
 const forbidden = (message: string) =>
   new GraphQLError(message, { extensions: { code: 'FORBIDDEN' } });
@@ -74,8 +84,7 @@ export async function myMember(splitter: SplitterDoc, context: Context): Promise
   return deviceMember(splitter._id, context.deviceId);
 }
 
-interface UpdateExpenseInput {
-  amount?: number | null;
+interface UpdateExpenseInput extends MoneyInput {
   description?: string | null;
   date?: string | null;
   category?: string | null;
@@ -139,6 +148,19 @@ export function editRight(
   };
 }
 
+/** The money part of a stored expense, group or personal, as plain values. */
+export const moneyOf = (expense: { amount: number; original?: Original | null }): Money => ({
+  amount: expense.amount,
+  ...(expense.original && {
+    original: {
+      currency: expense.original.currency,
+      amount: expense.original.amount,
+      rate: expense.original.rate,
+      rateDate: expense.original.rateDate,
+    },
+  }),
+});
+
 const createdAtOf = (transaction: TransactionDoc) =>
   (transaction as unknown as { createdAt: Date }).createdAt;
 
@@ -191,11 +213,8 @@ async function transactionViews(
   }));
 }
 
-/** Check and clean the amount, text, category and date of an expense, group or personal. */
+/** Check and clean the text, category and date of an expense, group or personal. */
 export function expenseDetails(input: ExpenseDetailsInput) {
-  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
-    throw badInput('The amount must be more than 0');
-  }
   const description = input.description.replace(/\s+/g, ' ').trim();
   if (!description) throw badInput('Say what the expense was for');
   if (description.length > 200) throw badInput('Keep the description under 200 characters');
@@ -204,7 +223,7 @@ export function expenseDetails(input: ExpenseDetailsInput) {
   const category = input.category || undefined;
   if (category && !isExpenseCategory(category)) throw badInput(`Unknown category ${category}`);
   const date = parseDay(input.date, 'date') ?? today();
-  return { amount: input.amount, description, category, note, date };
+  return { description, category, note, date };
 }
 
 /**
@@ -216,7 +235,8 @@ async function expenseFields(
   splitter: SplitterDoc,
   me: MemberDoc,
   role: Role | null,
-  input: AddExpenseInput,
+  input: ExpenseInput,
+  money: Money,
   existing?: TransactionDoc,
 ) {
   const details = expenseDetails(input);
@@ -252,7 +272,11 @@ async function expenseFields(
   }
   let shares;
   try {
-    shares = splitAmount(input.amount, input.split.method, participants, payer?._id.toString());
+    // Exact parts are typed in the currency of the expense, so they add up to what was entered.
+    shares =
+      input.split.method === 'exact' && money.original
+        ? convertShares(splitAmount(money.original.amount, 'exact', participants), money.amount)
+        : splitAmount(money.amount, input.split.method, participants, payer?._id.toString());
   } catch (error) {
     if (error instanceof RangeError) throw badInput(error.message);
     throw error;
@@ -260,6 +284,7 @@ async function expenseFields(
 
   return {
     ...details,
+    ...money,
     paidByMemberId: payer?._id,
     paidFromFund,
     split: { method: input.split.method, participants: shares },
@@ -279,11 +304,12 @@ export const similarText = (a: string, b: string) => {
 /**
  * Live expenses that look like the one about to be saved (DAN-125): the same amount within a day
  * of the same date, and either a similar description ("ăn tối" and "Ăn tối hải sản") or added in
- * the last 15 minutes. The MCP tools refuse to save over these unless the user agreed.
+ * the last 15 minutes. An amount paid in another currency is compared as paid, since its converted
+ * amount depends on the rate. The MCP tools refuse to save over these unless the user agreed.
  */
 export async function findDuplicateExpenses(
   splitterId: mongoose.Types.ObjectId,
-  expense: { amount: number; description: string; date?: string | null },
+  expense: Money & { description: string; date?: string | null },
   excludeId?: mongoose.Types.ObjectId,
 ): Promise<TransactionDoc[]> {
   const day = parseDay(expense.date, 'date') ?? today();
@@ -291,7 +317,12 @@ export async function findDuplicateExpenses(
     splitterId,
     type: 'expense',
     deletedAt: null,
-    amount: expense.amount,
+    ...(expense.original
+      ? {
+          'original.currency': expense.original.currency,
+          'original.amount': expense.original.amount,
+        }
+      : { amount: expense.amount, original: null }),
     date: { $gte: new Date(day.getTime() - DAY_MS), $lte: new Date(day.getTime() + DAY_MS) },
     ...(excludeId && { _id: { $ne: excludeId } }),
   }).sort({ createdAt: -1 });
@@ -375,7 +406,7 @@ export const transactionResolvers = {
       const transaction = new TransactionModel({
         splitterId: splitter._id,
         type: 'expense',
-        ...(await expenseFields(splitter, me, role, input)),
+        ...(await expenseFields(splitter, me, role, input, await resolveMoney(splitter, input))),
         createdByMemberId: me._id,
         createdByDeviceId: device.deviceId,
       });
@@ -403,13 +434,15 @@ export const transactionResolvers = {
     ) => {
       const { expense: existing, splitter, me, device, role } = await findChangeable(id, context);
 
-      const amount = input.amount ?? existing.amount;
+      const oldMoney = moneyOf(existing);
+      const money = await resolveMoney(splitter, input, oldMoney);
       let split: SplitInput;
       if (input.split) {
         split = input.split;
       } else {
         const method = existing.split!.method;
-        if (method === 'exact' && amount !== existing.amount) {
+        const [was, is] = [enteredAmount(oldMoney, splitter), enteredAmount(money, splitter)];
+        if (method === 'exact' && (was.amount !== is.amount || was.currency !== is.currency)) {
           throw badInput('This expense is split by exact amounts: give the new split too');
         }
         split = {
@@ -417,14 +450,13 @@ export const transactionResolvers = {
           participants: existing.split!.participants.map((p) => ({
             memberId: p.memberId.toString(),
             shares: p.shares ?? null,
-            amount: p.amount,
+            amount: p.originalAmount ?? p.amount,
           })),
         };
       }
       const paidFromFund =
         input.paidFromFund ?? (input.paidByMemberId ? false : existing.paidFromFund);
-      const merged: AddExpenseInput = {
-        amount,
+      const merged: ExpenseInput = {
         description: input.description ?? existing.description,
         date: input.date ?? formatDay(existing.date),
         category: input.category !== undefined ? input.category : (existing.category ?? null),
@@ -437,8 +469,9 @@ export const transactionResolvers = {
       };
 
       const before = existing.toObject();
-      const fields = await expenseFields(splitter, me, role, merged, existing);
+      const fields = await expenseFields(splitter, me, role, merged, money, existing);
       existing.set({ ...fields, paidByMemberId: fields.paidByMemberId ?? null });
+      if (!fields.original) existing.set('original', undefined);
       if (!fields.category) existing.set('category', undefined);
       if (!fields.note) existing.set('note', undefined);
       await saveOrBadInput(() => existing.save());
@@ -567,6 +600,8 @@ export const transactionResolvers = {
     id: ({ transaction }: TransactionView) => transaction._id.toString(),
     type: ({ transaction }: TransactionView) => transaction.type,
     amount: ({ transaction }: TransactionView) => transaction.amount,
+    original: ({ transaction }: TransactionView) => transaction.original ?? null,
+    estimated: ({ transaction }: TransactionView) => isEstimated(moneyOf(transaction)),
     description: ({ transaction }: TransactionView) => transaction.description,
     category: ({ transaction }: TransactionView) => transaction.category ?? null,
     note: ({ transaction }: TransactionView) => transaction.note ?? null,
@@ -585,6 +620,7 @@ export const transactionResolvers = {
           member: memberOf(members, p.memberId),
           shares: p.shares ?? null,
           amount: p.amount,
+          originalAmount: p.originalAmount ?? null,
         })),
       },
     addedOnThisDevice: ({ transaction }: TransactionView, _args: unknown, context: Context) =>

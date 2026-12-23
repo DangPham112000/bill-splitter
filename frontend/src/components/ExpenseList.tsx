@@ -11,6 +11,7 @@ import {
 import type { Splitter } from '../graphql/splitters';
 import { btn, cardClass } from '../lib/styles';
 import { EditBlockedDialog } from './EditBlockedDialog';
+import { EstimateNote, ExpenseAmount } from './ExpenseAmount';
 import { Card, EmptyState, Icon, Loading, SectionTitle } from './ui';
 
 type Data = {
@@ -33,7 +34,7 @@ export function ExpenseList({
   splitter: Splitter;
   canAdd: boolean;
 }) {
-  const { id: splitterId, currency } = details;
+  const { id: splitterId, settlementCurrency: currency } = details;
   const [blocked, setBlocked] = useState<Transaction | null>(null);
   const closeBlocked = useCallback(() => setBlocked(null), []);
   const { data, loading } = useQuery<Data>(SPLITTER_EXPENSES, {
@@ -79,6 +80,8 @@ export function ExpenseList({
           currency={currency}
         />
       </div>
+
+      <EstimateNote count={expenses.filter((t) => t.estimated).length} />
 
       {[...days].map(([day, list]) => (
         <section key={day} className="flex flex-col gap-2">
@@ -167,9 +170,7 @@ function ExpenseRow({
         )}
       </span>
       <span className="block shrink-0 text-right">
-        <span className="block font-semibold tabular-nums">
-          {formatAmount(expense.amount, currency)}
-        </span>
+        <ExpenseAmount expense={expense} currency={currency} />
         {mine !== undefined && (
           <span className="block text-xs text-muted-foreground tabular-nums">
             Your part {formatAmount(mine, currency)}
