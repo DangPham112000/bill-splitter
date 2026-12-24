@@ -1,6 +1,7 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
-import { ApiKeyModel, DeviceModel } from './models/index.js';
+import { serverDevice } from './device.js';
+import { ApiKeyModel } from './models/index.js';
 
 /**
  * Personal API keys for AI agents and bots that cannot sign in through OAuth (DAN-125), like
@@ -57,22 +58,5 @@ export async function clerkIdFromApiKey(key: string): Promise<string | null> {
  * device labelled "AI agent". Its deviceId is never sent anywhere, so a browser cannot claim it.
  */
 export async function agentDeviceId(clerkId: string): Promise<string> {
-  const now = new Date();
-  try {
-    const device = await DeviceModel.findOneAndUpdate(
-      { agentUserId: clerkId },
-      {
-        $set: { lastSeenAt: now },
-        $setOnInsert: { deviceId: randomUUID(), label: 'AI agent', firstSeenAt: now },
-      },
-      { upsert: true, returnDocument: 'after' },
-    );
-    return device.deviceId;
-  } catch (error) {
-    // Two first requests at once: the other one created it.
-    if ((error as { code?: number }).code !== 11000) throw error;
-    const device = await DeviceModel.findOne({ agentUserId: clerkId });
-    if (!device) throw error;
-    return device.deviceId;
-  }
+  return (await serverDevice({ agentUserId: clerkId }, 'AI agent')).deviceId;
 }

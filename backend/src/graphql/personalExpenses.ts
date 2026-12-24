@@ -1,14 +1,14 @@
 import mongoose from 'mongoose';
 import { GraphQLError } from 'graphql';
 import type { Context } from '../auth.js';
-import { requireDevice } from '../device.js';
+import { callerDevice } from '../device.js';
 import {
   MemberModel,
   PersonalExpenseModel,
   SplitterModel,
   type PersonalExpense,
 } from '../models/index.js';
-import { findReadable, formatDay, saveOrBadInput } from './splitters.js';
+import { findReadable, formatDay, isDuplicateKey, saveOrBadInput } from './splitters.js';
 import { isEstimated, resolveMoney, type Money, type MoneyInput } from './enteredMoney.js';
 import {
   DAY_MS,
@@ -30,6 +30,8 @@ import {
 type SplitterDoc = InstanceType<typeof SplitterModel>;
 type MemberDoc = InstanceType<typeof MemberModel>;
 export type PersonalExpenseDoc = InstanceType<typeof PersonalExpenseModel> & PersonalExpense;
+
+type AddPersonalInput = ExpenseDetailsInput & MoneyInput & { requestId?: string | null };
 
 type OwnScope = {
   splitterId: mongoose.Types.ObjectId;
@@ -192,7 +194,7 @@ export const personalExpenseResolvers = {
   Mutation: {
     addPersonalExpense: async (
       _parent: unknown,
-      { splitterId, input }: { splitterId: string; input: ExpenseDetailsInput & MoneyInput },
+      { splitterId, input }: { splitterId: string; input: AddPersonalInput },
       context: Context,
     ) => {
       const splitter = await findReadable(splitterId, context);
@@ -202,7 +204,15 @@ export const personalExpenseResolvers = {
           extensions: { code: 'FORBIDDEN' },
         });
       }
-      const device = await requireDevice(context.deviceId);
+      const device = await callerDevice(context);
+      const requestId = input.requestId || undefined;
+      const sameRequest = async () => {
+        const scope = requestId ? await ownScope(splitter, me, context) : null;
+        return scope && PersonalExpenseModel.findOne({ ...scope, requestId, deletedAt: null });
+      };
+      const repeated = await sameRequest();
+      if (repeated) return repeated;
+
       const expense = new PersonalExpenseModel({
         ...expenseDetails(input),
         ...(await resolveMoney(splitter, input)),
@@ -210,8 +220,16 @@ export const personalExpenseResolvers = {
         memberId: me._id,
         userId: context.clerkId && me.userId === context.clerkId ? context.clerkId : null,
         createdByDeviceId: device.deviceId,
+        requestId,
       });
-      await saveOrBadInput(() => expense.save());
+      try {
+        await saveOrBadInput(() => expense.save());
+      } catch (error) {
+        // The same request arrived twice at once, and the other one was saved.
+        const saved = isDuplicateKey(error) ? await sameRequest() : null;
+        if (saved) return saved;
+        throw error;
+      }
       return expense;
     },
 

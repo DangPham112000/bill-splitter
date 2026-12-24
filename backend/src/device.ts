@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { GraphQLError } from 'graphql';
+import type { Context } from './auth.js';
 import { DeviceModel } from './models/index.js';
 
 /**
@@ -78,4 +80,49 @@ export async function requireDevice(deviceId: string | null) {
     });
   }
   return device;
+}
+
+/**
+ * A "device" that exists only on the server, for callers without a browser. Created on first use;
+ * its deviceId is never sent anywhere, so a browser cannot claim it.
+ */
+export async function serverDevice(
+  key: { agentUserId: string } | { appUserId: string; appOrigin: string },
+  label: string,
+) {
+  const now = new Date();
+  try {
+    return await DeviceModel.findOneAndUpdate(
+      key,
+      {
+        $set: { lastSeenAt: now },
+        $setOnInsert: { deviceId: randomUUID(), label, firstSeenAt: now },
+      },
+      { upsert: true, returnDocument: 'after' },
+    );
+  } catch (error) {
+    // Two first requests at once: the other one created it.
+    if ((error as { code?: number }).code !== 11000) throw error;
+    const device = await DeviceModel.findOne(key);
+    if (!device) throw error;
+    return device;
+  }
+}
+
+/** "journei.dantepham.site" → "Journei". */
+function appLabel(origin: string): string {
+  const name = new URL(origin).hostname.split('.')[0].replace(/-/g, ' ');
+  return cleanLabel(name.charAt(0).toUpperCase() + name.slice(1));
+}
+
+/**
+ * The device an entry is recorded on: the browser's, or, when another ecosystem app calls with the
+ * user's session token and no device, that account's server-side device for the app.
+ */
+export async function callerDevice(context: Context) {
+  const { clerkId, appOrigin, deviceId } = context;
+  if (!deviceId && clerkId && appOrigin) {
+    return serverDevice({ appUserId: clerkId, appOrigin }, appLabel(appOrigin));
+  }
+  return requireDevice(deviceId);
 }

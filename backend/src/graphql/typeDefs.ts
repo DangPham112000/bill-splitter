@@ -355,6 +355,11 @@ export const typeDefs = `#graphql
     "Paid from the initial fund instead of by a member. Admin or treasurer, needs the fund."
     paidFromFund: Boolean
     split: SplitInput!
+    """
+    Any id the caller picks for this entry, e.g. a UUID. Sending the same one again returns the
+    entry it made instead of adding a second one, so a call that timed out is safe to repeat.
+    """
+    requestId: ID
   }
 
   "Fields left out keep their value. Same rules and units as AddExpenseInput."
@@ -395,6 +400,11 @@ export const typeDefs = `#graphql
     date: String
     category: String
     note: String
+    """
+    Any id the caller picks for this entry, e.g. a UUID. Sending the same one again returns the
+    entry it made instead of adding a second one, so a call that timed out is safe to repeat.
+    """
+    requestId: ID
   }
 
   "Fields left out keep their value; null clears category and note."
@@ -643,7 +653,8 @@ export const typeDefs = `#graphql
     setMemberRole(splitterId: ID!, memberId: ID!, role: AssignableRole!): Splitter!
     """
     Add an expense (DAN-43). The caller must be a member; the entry is tied to this device, so
-    send X-Device-Id. Not on a locked splitter.
+    send X-Device-Id (another ecosystem app calling for a signed-in user needs none: the entry
+    shows as added in that app). Not on a locked splitter.
     """
     addExpense(splitterId: ID!, input: AddExpenseInput!): Transaction!
     """

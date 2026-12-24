@@ -72,6 +72,8 @@ const transactionSchema = new Schema(
     createdByMemberId: { type: Schema.Types.ObjectId, ref: 'Member', required: true },
     // Edit rights are bound to this device (see docs/data-model.md).
     createdByDeviceId: { type: String, required: true },
+    // Picked by the app that sent it, so its retry finds this entry instead of adding another.
+    requestId: { type: String, maxlength: 100 },
     // Soft delete, so balances can drop it while the audit log keeps the history.
     deletedAt: { type: Date, default: null },
   },
@@ -130,6 +132,13 @@ transactionSchema.pre('validate', function () {
 transactionSchema.index({ splitterId: 1, deletedAt: 1, date: -1 });
 transactionSchema.index({ splitterId: 1, createdByMemberId: 1 });
 transactionSchema.index({ createdByDeviceId: 1 });
+transactionSchema.index(
+  { splitterId: 1, createdByMemberId: 1, requestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { requestId: { $type: 'string' }, deletedAt: null },
+  },
+);
 
 export type Transaction = InferSchemaType<typeof transactionSchema>;
 export const TransactionModel = model('Transaction', transactionSchema);

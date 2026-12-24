@@ -115,9 +115,12 @@ How the id is kept (DAN-30, [`backend/src/device.ts`](../backend/src/device.ts),
 | `label`                     | string | From the user agent, e.g. "iPhone · Safari" |
 | `nickname`                  | string | Optional, set by the user                   |
 | `agentUserId`               | string | Set only on an account's "AI agent" device  |
+| `appUserId`, `appOrigin`    | string | Set only on an app device (see below)       |
 | `firstSeenAt`, `lastSeenAt` | Date   |                                             |
 
 **AI agent device (DAN-125).** An agent calling `/mcp` has no browser, so each account gets one server-side device labelled "AI agent" (`agentDeviceId` in [`backend/src/apiKeys.ts`](../backend/src/apiKeys.ts)), unique by `agentUserId`. Its `deviceId` is never sent to any client. Expenses the agent adds are bound to it like any device's: the agent can change them later, and so can the member in the app while signed in (see Edit rights).
+
+**App devices (DAN-94).** Another ecosystem app calls with the user's session token and no device. What it adds is recorded on one server-side device per account and app (`callerDevice` in [`backend/src/device.ts`](../backend/src/device.ts)), unique by `appUserId + appOrigin` and labelled after the app, so an expense from a trip's shopping list shows as added on "Journei". Its `deviceId` stays on the server too.
 
 ## ApiKey
 
@@ -159,6 +162,7 @@ One movement of money in a splitter.
 | `split`                   | `{ method, participants[] }`           | Who shares an expense or income                                               |
 | `createdByMemberId`       | ObjectId → Member                      |                                                                               |
 | `createdByDeviceId`       | string → Device                        | Edit rights are bound to this device (see below)                              |
+| `requestId`               | string                                 | Optional, picked by the calling app (see below)                               |
 | `deletedAt`               | Date \| null                           | Soft delete                                                                   |
 
 Rules per type, enforced on validation:
@@ -174,9 +178,9 @@ Rules per type, enforced on validation:
 
 The split is worked out by `splitAmount()` in [`shared/src/split.ts`](../shared/src/split.ts), which the expense form also runs for its live preview. `equal` and `shares` round down and hand the leftover minor units out one each, the payer first (when they share the cost), then in member order: 100.000 ₫ / 3 paid by the second member is 33.333 + 33.334 + 33.333. `exact` takes the typed amounts, which must add up to the total.
 
-**Adding an expense (DAN-43).** `addExpense` needs the caller to be a member (today: the member linked to their account; DAN-41 adds names picked on a device) and a registered device, which is saved as `createdByDeviceId`. The payer defaults to the caller; another payer needs `actForOthers`, and `paidFromFund` needs `manageFund` and a splitter with an initial fund. Category is one of `EXPENSE_CATEGORIES` in [`shared/src/categories.ts`](../shared/src/categories.ts) (food, transport, lodging, activities, shopping, other); `note` is optional free text. Each one is written to the AuditLog.
+**Adding an expense (DAN-43).** `addExpense` needs the caller to be a member (today: the member linked to their account; DAN-41 adds names picked on a device) and a registered device, which is saved as `createdByDeviceId`. The payer defaults to the caller; another payer needs `actForOthers`, and `paidFromFund` needs `manageFund` and a splitter with an initial fund. Category is one of `EXPENSE_CATEGORIES` in [`shared/src/categories.ts`](../shared/src/categories.ts) (food, transport, lodging, activities, shopping, other); `note` is optional free text. Each one is written to the AuditLog. An app that may have to repeat a call sends a `requestId`: the same one again returns the expense it made (while it is not deleted) instead of adding another. `addPersonalExpense` takes one too.
 
-Indexes: `splitterId + deletedAt + date` (the transaction list), `splitterId + createdByMemberId` ("my transactions"), `createdByDeviceId`.
+Indexes: `splitterId + deletedAt + date` (the transaction list), `splitterId + createdByMemberId` ("my transactions"), `createdByDeviceId`, `splitterId + createdByMemberId + requestId` (unique, not deleted).
 
 **Edit rights (DAN-47).** `editRight` in [`backend/src/graphql/transactions.ts`](../backend/src/graphql/transactions.ts) decides who may change or delete a transaction, for `updateExpense`, `deleteExpense`, `restoreExpense` and the MCP tools alike. On a locked splitter nobody may. Otherwise:
 
@@ -203,9 +207,10 @@ Something a member bought just for themselves on a trip (DAN-135). It is a colle
 | `original`                        | as on a transaction  | Only when paid in another currency                                  |
 | `description`, `category`, `note` | string               | Same rules as an expense                                            |
 | `date`                            | Date                 |                                                                     |
+| `requestId`                       | string               | As on a transaction                                                 |
 | `deletedAt`                       | Date \| null         | Soft delete, for Undo                                               |
 
-Indexes: `splitterId + userId + date`, `splitterId + memberId + createdByDeviceId`.
+Indexes: `splitterId + userId + date`, `splitterId + memberId + createdByDeviceId`, `splitterId + memberId + requestId` (unique, not deleted).
 
 **Who can see it.** Only the person who added it; roles give no access. Anyone with the join link can pick any name, so the name alone is not proof. Every read and write goes through `ownScope` in [`backend/src/graphql/personalExpenses.ts`](../backend/src/graphql/personalExpenses.ts):
 
