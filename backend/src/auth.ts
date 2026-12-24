@@ -21,6 +21,8 @@ export interface Context {
    * app's), i.e. a server-to-server call. Such calls cannot manage API keys (DAN-125).
    */
   fromOtherApp?: boolean;
+  /** That other app's origin, e.g. https://journei.dantepham.site. */
+  appOrigin?: string;
   /** For setting the device cookie. */
   res: Response;
 }
@@ -108,9 +110,11 @@ export async function contextFromRequest(req: Request, res: Response): Promise<C
   const header = req.headers.authorization;
   const session = await verifySessionHeader(header);
   const clerkId = session?.sub ?? null;
+  const appOrigin = session?.azp && !isOwnOrigin(session.azp) ? session.azp : undefined;
   return {
     clerkId,
-    fromOtherApp: Boolean(session?.azp && !isOwnOrigin(session.azp)),
+    fromOtherApp: Boolean(appOrigin),
+    appOrigin,
     sessionToken: clerkId && header ? header.slice('Bearer '.length).trim() : null,
     deviceId: deviceIdFromHeader(req),
     cookieDeviceId: deviceIdFromCookie(req),

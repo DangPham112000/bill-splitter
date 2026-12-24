@@ -29,6 +29,8 @@ const personalExpenseSchema = new Schema(
     category: { type: String, trim: true, maxlength: 50 },
     note: { type: String, trim: true, maxlength: 1000 },
     date: { type: Date, required: true },
+    // Picked by the app that sent it, so its retry finds this entry instead of adding another.
+    requestId: { type: String, maxlength: 100 },
     // Soft delete, for Undo.
     deletedAt: { type: Date, default: null },
   },
@@ -37,6 +39,13 @@ const personalExpenseSchema = new Schema(
 
 personalExpenseSchema.index({ splitterId: 1, userId: 1, date: -1 });
 personalExpenseSchema.index({ splitterId: 1, memberId: 1, createdByDeviceId: 1 });
+personalExpenseSchema.index(
+  { splitterId: 1, memberId: 1, requestId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { requestId: { $type: 'string' }, deletedAt: null },
+  },
+);
 
 export type PersonalExpense = InferSchemaType<typeof personalExpenseSchema>;
 export const PersonalExpenseModel = model('PersonalExpense', personalExpenseSchema);

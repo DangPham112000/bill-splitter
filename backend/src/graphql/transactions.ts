@@ -11,7 +11,7 @@ import {
   type SplitMethod,
 } from '@bill-splitter/shared';
 import type { Context } from '../auth.js';
-import { requireDevice } from '../device.js';
+import { callerDevice } from '../device.js';
 import { deviceMember } from '../memberDevices.js';
 import { can, roleOf, type Role } from '../permissions.js';
 import {
@@ -36,6 +36,7 @@ import {
   badInput,
   findReadable,
   formatDay,
+  isDuplicateKey,
   parseDay,
   saveOrBadInput,
 } from './splitters.js';
@@ -63,7 +64,7 @@ interface ExpenseInput extends ExpenseDetailsInput {
   split: SplitInput;
 }
 
-type AddExpenseInput = ExpenseInput & MoneyInput;
+type AddExpenseInput = ExpenseInput & MoneyInput & { requestId?: string | null };
 
 const forbidden = (message: string) =>
   new GraphQLError(message, { extensions: { code: 'FORBIDDEN' } });
@@ -179,7 +180,7 @@ async function findChangeable(id: string, context: Context, { deleted = false } 
   });
   const me = await myMember(splitter, context);
   if (!me) throw forbidden('Join this splitter before changing expenses');
-  const device = await requireDevice(context.deviceId);
+  const device = await callerDevice(context);
   const role = await roleOf(splitter, context);
   const edit = editRight(splitter, expense, me, role, context);
   if (!edit.allowed) {
@@ -400,8 +401,22 @@ export const transactionResolvers = {
       }
       const me = await myMember(splitter, context);
       if (!me) throw forbidden('Join this splitter before adding expenses');
-      const device = await requireDevice(context.deviceId);
+      const device = await callerDevice(context);
       const role = await roleOf(splitter, context);
+
+      const requestId = input.requestId || undefined;
+      const sameRequest = async () => {
+        if (!requestId) return null;
+        const sent = await TransactionModel.findOne({
+          splitterId: splitter._id,
+          createdByMemberId: me._id,
+          requestId,
+          deletedAt: null,
+        });
+        return sent && (await transactionViews(splitter, [sent], context))[0];
+      };
+      const repeated = await sameRequest();
+      if (repeated) return repeated;
 
       const transaction = new TransactionModel({
         splitterId: splitter._id,
@@ -409,8 +424,16 @@ export const transactionResolvers = {
         ...(await expenseFields(splitter, me, role, input, await resolveMoney(splitter, input))),
         createdByMemberId: me._id,
         createdByDeviceId: device.deviceId,
+        requestId,
       });
-      await saveOrBadInput(() => transaction.save());
+      try {
+        await saveOrBadInput(() => transaction.save());
+      } catch (error) {
+        // The same request arrived twice at once, and the other one was saved.
+        const saved = isDuplicateKey(error) ? await sameRequest() : null;
+        if (saved) return saved;
+        throw error;
+      }
       await AuditLogModel.create({
         splitterId: splitter._id,
         entity: 'transaction',
